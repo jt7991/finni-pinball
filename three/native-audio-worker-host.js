@@ -43,7 +43,7 @@ export function createNativeAudioWorkerHost(send,{loadCodec,loadMusicSource,pcmB
   if(evicted.length&&!disposed)send({type:'evicted',keys:evicted});return result;
  }
  function makeVoice(name,entry,settings,state){
-  if(!entry.music){const source=currentSource.source;return createNativePCMVoice(source,{...entry,sampleRate:entry.sampleRate??source.sampleRate,frames:entry.frames??source.length},sampleRate,settings,state);}
+  if(!entry.music){const source=currentSource.source;return createNativePCMVoice(source,{...entry,sampleRate:source.sampleRate,frames:source.length},sampleRate,settings,state);}
   const info=entry.nativeSource,format=codec.open(new Uint8Array(currentSource.bytes));
   for(const key of ['channels','sampleRate','granuleFrames'])if(format[key]!==info[key])throw Error('Music format differs from original: '+key);
   const pitch=options=>Math.fround((options.rate??1)*nativeSoundRate(format.sampleRate,options.pitch??0,options.pitchFactor??1)),stream=createNativeMusicStream(codec,{...format,outputRate:sampleRate,nativeFrames:info.nativeFrames,state,pitch:state?.pitch??1});let pending=settings,dirty=true;

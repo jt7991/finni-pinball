@@ -1,3 +1,5 @@
+import liveCallouts from '../browser/voice-lines.json';
+import voiceConfig from '../design/finni-callouts.json';
 import {createRuntimeGame} from './game-runtime.js';
 import {createView} from './scene.js';
 import {createAudio,createDisplay} from './media.js';
@@ -164,6 +166,7 @@ let renderQuality=$('quality').value==='auto'?'detailed':$('quality').value;
 if($('quality').value==='auto'){
   try{
     const saved=JSON.parse(sessionStorage.getItem(automaticGraphicsKey));
+    sessionStorage.removeItem(automaticGraphicsKey);
     if(['reduced','performance'].includes(saved?.quality)){
       renderQuality=saved.quality;
       if(['1','2','3','4'].includes(saved.players))$('player-count').value=saved.players;
@@ -180,18 +183,30 @@ function retryWithLowerGraphics(){
   try{sessionStorage.setItem(automaticGraphicsKey,JSON.stringify({quality:renderQuality==='reduced'?'performance':'reduced',players:$('player-count').value}));}catch{return false;}
   $('load-status').textContent='Preparing a smoother graphics setting…';location.reload();return true;
 }
-function measureTableFps(){
+function shouldLowerGraphics(){
+  const warmupMs=900,sampleMs=1000,minimumFps=50;
   return new Promise(resolve=>{
-    let started,frames=0;
-    const reset=()=>{started=undefined;frames=0;renderedFrame=false;};
-    const finish=fps=>{document.removeEventListener('visibilitychange',reset);resolve(fps);};
+    let started,windowStart,frames,slowWindows;
+    const reset=()=>{started=undefined;windowStart=undefined;frames=0;slowWindows=0;renderedFrame=false;};
+    const finish=lower=>{document.removeEventListener('visibilitychange',reset);resolve(lower);};
+    reset();
     function sample(now){
       if(!checkingGraphics||graphicsFailed){finish(null);return;}
       if(document.hidden)reset();
       else{
-        started??=now;const elapsed=now-started;
-        if(elapsed>=600&&renderedFrame)frames++;
-        if(elapsed>=2600){finish(frames*1000/(elapsed-600));return;}
+        started??=now;
+        if(windowStart===undefined){
+          if(now-started>=warmupMs)windowStart=now;
+        }else{
+          if(renderedFrame)frames++;
+          const elapsed=now-windowStart;
+          if(elapsed>=sampleMs){
+            if(frames*1000/elapsed>=minimumFps){finish(false);return;}
+            slowWindows++;
+            if(slowWindows===2){finish(true);return;}
+            windowStart=now;frames=0;
+          }
+        }
       }
       renderedFrame=false;requestAnimationFrame(sample);
     }
@@ -245,7 +260,7 @@ async function boot(){
     const load=async(name,json=true)=>{const response=await fetch(`${base}${name}`);if(!response.ok)throw Error(`${name} could not be loaded.`);return json?response.json():response.text();};
     const manifest=await load('audio.json');
     const browserMusicSupported=!!document.createElement('audio').canPlayType('audio/mpeg');
-    audio=createAudio(manifest,base,{deferInitialization:true,sourceBank:true,prepareAllMusic:!browserMusicSupported});
+    audio=createAudio(manifest,base,{deferInitialization:true,sourceBank:true,liveCallouts,calloutAliases:voiceConfig.recording_aliases,prepareAllMusic:!browserMusicSupported});
     // Register the flipper sources alongside loading without activating audio.
     // Effects are ready before Start; native music is also ready for browsers
     // that cannot use main's continuous MPEG player.
@@ -262,13 +277,14 @@ async function boot(){
       pause(true);release();$('load-status').textContent='Graphics were interrupted. Reload to restart.';$('overlay').hidden=false;$('play').textContent='Reload game';$('play').onclick=()=>location.reload();
     });
     [display,view]=await Promise.all([createDisplay($('dmd'),game.rules.objects,base),createView($('table'),game,{quality:renderQuality}),audio.prepareSources(),audio.whenInitialized(),audio.prepare(['fx_gion','fx_gioff'])]);view.applyPlayerCamera(cameraMode());
+    $('table').dataset.renderQuality=renderQuality;
     sampleStart=performance.now();
     if(checkingGraphics){
       previewLive=true;pause(false);
       $('load-status').textContent='Checking graphics for this device…';requestAnimationFrame(frame);
-      const fps=await measureTableFps();checkingGraphics=false;
-      if(fps===null)return;
-      if(fps<50&&retryWithLowerGraphics())return;
+      const lower=await shouldLowerGraphics();checkingGraphics=false;
+      if(lower===null)return;
+      if(lower&&retryWithLowerGraphics())return;
     }else requestAnimationFrame(frame);
     const seconds=((performance.now()-startTime)/1000).toFixed(1);
     $('load-status').textContent=`Ready in ${seconds}s. Hold Launch, then release to shoot.`;

@@ -15,6 +15,7 @@ export default defineConfig({
   base: '/three/',
   plugins:[{name:'shared-browser-pages',configureServer(server){server.middlewares.use(sharedBrowserMiddleware(fileURLToPath(new URL('.',import.meta.url))));}},{name:'dmd-atlas-integrity',apply:'build',configResolved(config){atlasPublicDirectory=config.publicDir;},buildStart(){verifyDmdAtlas(atlasPublicDirectory);verifyEffectBank(atlasPublicDirectory);}}],
   server: {proxy: {
+    '/api/finni/callouts': {target:pocketBaseUrl},
     '/api/leaderboard': {target:pocketBaseUrl,rewrite:()=>'/api/finni/leaderboard'},
     '/api/runs': {target:pocketBaseUrl,rewrite:()=>'/api/finni/runs'},
     '/api/scores': {target:pocketBaseUrl,rewrite:()=>'/api/finni/scores'},

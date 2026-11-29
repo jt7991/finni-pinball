@@ -28,7 +28,7 @@ const server=http.createServer(async(req,res)=>{
       if(url.pathname.startsWith('/api/voice-ai/')){res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({message:'ElevenLabs is available locally when the native server is started with --voice-ai.'}));return;}
       if(!['GET','POST'].includes(req.method)){res.writeHead(405);res.end();return;}
       if(req.method==='POST'&&req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`){res.writeHead(403);res.end();return;}
-      const allowed=api[url.pathname]||url.pathname==='/api/voice-login'||/^\/api\/(?:collections\/(?:voice_team\/auth-with-password|voice_takes\/records)|files\/)/.test(url.pathname);
+      const allowed=api[url.pathname]||req.method==='GET'&&/^\/api\/finni\/callouts(?:\/[a-z0-9_-]{1,100})?$/.test(url.pathname)||url.pathname==='/api/voice-login'||/^\/api\/(?:collections\/(?:voice_team\/auth-with-password|voice_takes\/records)|files\/)/.test(url.pathname);
       if(!allowed){res.writeHead(404);res.end();return;}
       const chunks=[];let bytes=0;
       for await(const chunk of req){bytes+=chunk.length;if(bytes>(api[url.pathname]?4096:8500000)){res.writeHead(413);res.end();return;}chunks.push(chunk);}

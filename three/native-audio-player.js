@@ -26,7 +26,7 @@ export function createNativeAudioPlayer(context,base,manifest,{loadBuffer,onErro
  function ready(){
   if(!initializing){const task=request({type:'audio-init',manifest,sampleRate:context.sampleRate}).then(async()=>{if(muted)await request({type:'mute',value:true});});initializing=task;task.catch(()=>{if(initializing===task)initializing=undefined;});}return initializing;
  }
- function source(name,buffer){if(buffer.encoding==='flac-pcm24-indexed')return buffer;return{key:manifest[name].file??name,frames:buffer.length,rate:buffer.sampleRate,channels:Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c).slice())};}
+ function source(name,buffer){if(buffer.encoding==='flac-pcm24-indexed')return buffer;return{key:buffer.sourceKey??manifest[name].file??name,frames:buffer.length,rate:buffer.sampleRate,channels:Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c).slice())};}
  function sendSource(type,name,buffer,settings,reservation){const data=source(name,buffer);return request({type,name,source:data,settings,reservation},data.channels?.map(c=>c.buffer)??[]);}
  async function cancelClaim(claim){if(claim&&!disposed)try{await request({type:'cancel-reservation',reservation:claim.reservation});}catch{}}
  async function pump(){
@@ -61,7 +61,7 @@ export function createNativeAudioPlayer(context,base,manifest,{loadBuffer,onErro
   let claim,queued=false;const claimTask=ready().then(async()=>{if(valid())claim=await request({type:'reserve-player',name,settings});});
   try{
    const [,buffer]=await Promise.all([claimTask,loadBuffer(name)]);if(!claim||!valid())return;
-   const key=entry.file??name,reservation=claim.reservation;let result=registered.has(key)?await request({type:'play-effect',name,key,settings,reservation}):await sendSource('play-effect',name,buffer,settings,reservation);
+   const key=buffer.sourceKey??entry.file??name,reservation=claim.reservation;let result=registered.has(key)?await request({type:'play-effect',name,key,settings,reservation}):await sendSource('play-effect',name,buffer,settings,reservation);
    if(result.status==='need-source'){if(!valid())return;result=await sendSource('play-effect',name,buffer,settings,reservation);}
    if(result.status==='cancelled')return;if(result.status!=='queued')throw Error('Native effect was not queued');queued=true;registered.add(key);output();
   }catch(error){if(valid())onError(error);}finally{if(!queued){await claimTask.catch(()=>{});await cancelClaim(claim);}}

@@ -61,17 +61,16 @@ with tempfile.TemporaryDirectory(prefix='voice-test-', dir=ROOT/'.work') as temp
             try:
                 assert b'<h1>Voice studio</h1>' in request('/voice',base=base)
                 assert request('/voice-lines.json',base=base)['vo_ball1locked']
-                assert request('/api/collections/voice_team/auth-with-password',{'identity':'teammate@example.com','password':password},base=base)['token']
                 wav=io.BytesIO()
                 with wave.open(wav,'wb') as sound:
                     sound.setparams((2,2,32000,0,'NONE','not compressed')); sound.writeframes(b'\0'*12800)
-                def upload(status='pending',contributor=user['id'],auth_token=token,expected=200):
+                def upload(status='pending',contributor=user['id'],auth_token=token,expected=200,processed=None,speaker='Test teammate'):
                     boundary=secrets.token_hex(16); body=bytearray()
-                    values={'contributor':contributor,'speaker':'Test teammate','line_id':'vo_ball1locked','line_text':'One friend is ready.','status':status,'settings':'{"name":"Finni Party","pitch":2}'}
+                    values={'contributor':contributor,'speaker':speaker,'line_id':'vo_ball1locked','line_text':'One friend is ready.','status':status,'settings':'{"name":"Finni Party","pitch":2}'}
                     for key,value in values.items():
                         body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
                     for key in ('original','processed'):
-                        body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; filename="{key}.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode()+wav.getvalue()+b'\r\n')
+                        body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; filename="{key}.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode()+(processed if key == 'processed' and processed else wav.getvalue())+b'\r\n')
                     body.extend(f'--{boundary}--\r\n'.encode())
                     return request('/api/collections/voice_takes/records',bytes(body),auth_token,content=f'multipart/form-data; boundary={boundary}',base=base,expected=expected)
                 take=upload()
@@ -85,6 +84,23 @@ with tempfile.TemporaryDirectory(prefix='voice-test-', dir=ROOT/'.work') as temp
                 assert request(file_path+'?token='+file_token,base=base)==wav.getvalue()
                 request(f'/api/collections/voice_takes/records/{take["id"]}',{'status':'approved'},token,method='PATCH',expected=403)
                 request(f'/api/collections/voice_takes/records/{take["id"]}',{'status':'approved','review_note':'Ready for game build'},admin,method='PATCH')
+                live = '/api/finni/callouts/vo_ball1locked?text=One+friend+is+ready.'
+                request(live,expected=404)
+                assert request('/api/finni/callouts') == []
+                upload(status='published',auth_token='',expected=400)
+                upload(status='published')
+                assert request(live)==wav.getvalue()
+                assert request('/api/finni/callouts') == ['vo_ball1locked']
+                second = request('/api/collections/voice_team/records',{'email':'second@example.com','password':password,'passwordConfirm':password,'name':'Second teammate'},admin)
+                second_token = request('/api/collections/voice_team/auth-with-password',{'identity':'second@example.com','password':password},base=base)['token']
+                upload(status='published',contributor=second['id'],speaker='Second teammate',auth_token=second_token,expected=400)
+                newest = wav.getvalue()[:-4]+b'\1\0\1\0'
+                published = upload(status='published',processed=newest)
+                assert request(live)==newest
+                request(live.replace('One+friend','Wrong+friend'),expected=404)
+                request(f'/api/files/{published["collectionId"]}/{published["id"]}/{published["original"]}',expected=404)
+                request(f'/api/collections/voice_takes/records/{published["id"]}',token=admin,method='DELETE',expected=204)
+                assert request(live)==wav.getvalue()
                 print('Voice backend: migrations, admin-only membership/review, private files, multipart proxy and shared library pass.')
             finally: proxy.shutdown();proxy.server_close()
         finally: process.terminate();process.wait(timeout=10)

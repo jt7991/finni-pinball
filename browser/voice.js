@@ -5,7 +5,7 @@ import {requireSession, connectSignOut, voiceRequest} from './voice-session.js';
 const session = requireSession();
 if (session) connectSignOut(session);
 const $ = id => document.getElementById(id);
-let decoded, result, savedTake, takeSaved, recorder, stream, timer, clock, recording = false, busy = false;
+let decoded, result, savedTake, takePublished, recorder, stream, timer, clock, recording = false, busy = false;
 let settings = {...PRESETS.natural};
 const urls = new Map();
 let selectedCallout, addRecording;
@@ -25,6 +25,7 @@ function controls() {
   $('recording-controls').hidden = !selectedCallout;
   $('take-panel').hidden = !decoded;
   $('ai-controls').hidden = !aiOptions && !aiTake && !$('ai-status').textContent;
+  $('publish').disabled = !session || !result || takePublished || busy || recording;
   $('download').disabled = !result || busy || recording;
   $('upload').disabled = !selectedCallout || busy || recording;
   $('record').disabled = !selectedCallout || busy;
@@ -37,6 +38,7 @@ function controls() {
   $('ai-refresh').disabled = busy || recording || aiLoading;
 }
 function invalidate() {
+  takePublished = false;
   result = null; $('processed').pause(); $('processed').removeAttribute('src'); $('processed').load();
   if (decoded) message('edit-status', 'Treatment changed. Updating your preview.');
   controls();
@@ -73,12 +75,36 @@ async function acceptAudio(blob) {
   if (!audio.duration || audio.duration > 30.1) throw new Error('Use a take of 30 seconds or less. Short lines work best.');
   decoded = audio; result = null; aiTake = null; appliedAI = null; originalWav = null;
   savedTake = selectedCallout;
-  takeSaved = false;
+  takePublished = false;
   updateAICost();
   if (aiOptions) message('ai-status', '');
   replaceAudio('original', blob);
   message('record-status', `Take ready · ${audio.duration.toFixed(1)} seconds. You can record again to replace it.`);
 }
+$('publish').addEventListener('click', async () => {
+  if (!session || !result || takePublished || busy || recording) return;
+  busy = true;
+  controls();
+  try {
+    const body = new FormData();
+    for (const [key, value] of Object.entries({
+      contributor: session.id, speaker: session.name, line_id: savedTake.id, line_text: savedTake.text,
+      status: 'published', settings: JSON.stringify({name: settings.name}),
+    })) body.append(key, value);
+    body.append('original', originalWav, `${savedTake.id}-original.wav`);
+    body.append('processed', result.processed, `${savedTake.id}-finni.wav`);
+    const take = await voiceRequest(session, '/api/collections/voice_takes/records', {method: 'POST', body});
+    takePublished = true;
+    addRecording?.(take);
+    message('edit-status', 'Published to Three.js. Reload the game to hear your take.');
+  } catch {
+    message('edit-status', 'Could not publish the recording. Try again or download the WAV.', true);
+  } finally {
+    busy = false;
+    controls();
+  }
+});
+
 async function render() {
   busy = true; controls(); message('edit-status', 'Preparing preview…');
   try {
@@ -87,22 +113,7 @@ async function render() {
     replaceAudio('processed', result.processed);
     const previewStatus = `${result.duration.toFixed(2)} seconds${appliedAI ? ' · Noise cleanup applied' : ''}`;
     message('edit-status', previewStatus);
-    if (session && !takeSaved) {
-      try {
-        const body = new FormData();
-        for (const [key, value] of Object.entries({
-          contributor: session.id, speaker: session.name, line_id: savedTake.id, line_text: savedTake.text,
-          status: 'pending', settings: JSON.stringify({name: settings.name}),
-        })) body.append(key, value);
-        body.append('original', originalWav, `${savedTake.id}-original.wav`);
-        body.append('processed', result.processed, `${savedTake.id}-finni.wav`);
-        const take = await voiceRequest(session, '/api/collections/voice_takes/records', {method: 'POST', body});
-        takeSaved = true;
-        addRecording?.(take);
-      } catch {
-        message('edit-status', `${previewStatus}. Could not save the recording. Download the WAV to keep it.`, true);
-      }
-    }
+
   } catch (error) { result = null; message('edit-status', `Could not process audio: ${error.message}`, true); }
   finally { busy = false; controls(); }
 }
@@ -160,7 +171,7 @@ function clearTake() {
     $(id).pause(); $(id).removeAttribute('src'); $(id).load();
     if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
   }
-  message('record-status', 'Takes up to 30 seconds are saved to Recordings.');
+  message('record-status', 'Record up to 30 seconds, then preview and publish your take.');
   message('edit-status', 'Record or upload this line to get started.');
   controls();
 }

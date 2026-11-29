@@ -26,7 +26,7 @@ export function calloutCatalog(session, lines, groups, selectLine) {
   const status = document.getElementById('catalog-status');
   const rows = new Map();
   const takes = new Map();
-  let selectedButton;
+  let selectedButton, loaded = false;
   const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
   const duplicates = new Map();
   for (const {ids} of groups) {
@@ -62,15 +62,30 @@ export function calloutCatalog(session, lines, groups, selectLine) {
     return {item, credits};
   }
 
-  function renderTakes(view, recordings) {
+  function renderTakes(id) {
+    const {credits: view, record} = rows.get(id);
+    const recordings = [...(takes.get(id)?.values() ?? [])].sort((a, b) =>
+      b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
+    const published = recordings.find(take => take.status === 'published' && take.line_text === lines[id]);
+    const owned = published?.contributor === session.id;
+    record.disabled = !loaded || (!!published && !owned);
+    record.textContent = published ? (owned ? 'Re-record' : 'Recorded') : 'Record';
+    record.setAttribute('aria-label', published
+      ? (owned ? `Re-record ${lines[id]}` : `${lines[id]} recorded by ${published.speaker}`)
+      : `Select ${lines[id]} to record`);
     view.replaceChildren();
-    if (!recordings?.size) {
+    if (published) {
+      const attribution = document.createElement('p');
+      attribution.textContent = `Recorded by ${published.speaker}`;
+      view.append(attribution);
+    }
+    if (!recordings.length) {
       const empty = document.createElement('p');
       empty.textContent = 'No recordings yet';
       view.append(empty);
       return;
     }
-    for (const take of [...recordings.values()].sort((a, b) => b.created.localeCompare(a.created))) {
+    for (const take of recordings) {
       const entry = document.createElement('div');
       entry.className = 'recording-credit';
       const credit = document.createElement('span');
@@ -108,7 +123,7 @@ export function calloutCatalog(session, lines, groups, selectLine) {
     const recordings = takes.get(take.line_id);
     if (recordings.has(take.id)) return;
     recordings.set(take.id, take);
-    renderTakes(rows.get(take.line_id), recordings);
+    if (loaded) renderTakes(take.line_id);
   }
 
   for (const {title, ids, when} of groups) {
@@ -123,6 +138,7 @@ export function calloutCatalog(session, lines, groups, selectLine) {
       }
       const record = document.createElement('button');
       record.type = 'button';
+      record.disabled = true;
       record.className = 'choose-callout';
       record.textContent = 'Record';
       record.setAttribute('aria-label', `Select ${lines[id]} to record`);
@@ -134,7 +150,7 @@ export function calloutCatalog(session, lines, groups, selectLine) {
         selectedButton = record;
       });
       item.append(record);
-      rows.set(id, credits);
+      rows.set(id, {credits, record});
       const loading = document.createElement('p');
       loading.textContent = 'Checking recordings…';
       credits.append(loading);
@@ -146,15 +162,14 @@ export function calloutCatalog(session, lines, groups, selectLine) {
       records.items.forEach(add);
       if (page >= records.totalPages) break;
     }
-    for (const [id, view] of rows) {
-      if (!takes.has(id)) renderTakes(view);
-    }
+    loaded = true;
+    for (const id of rows.keys()) renderTakes(id);
     status.hidden = true;
   }
   load().catch(() => {
     status.textContent = 'Could not load all recordings. Refresh to try again.';
     status.classList.add('error');
-    for (const [id, view] of rows) if (!takes.has(id)) view.replaceChildren();
+    for (const {credits} of rows.values()) credits.replaceChildren();
   });
   return add;
 }

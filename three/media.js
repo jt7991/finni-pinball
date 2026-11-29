@@ -3,7 +3,7 @@
 // See public/licenses/VPX-Physics-NOTICE.txt.
 import {loadDmdAtlasDisplayBitmap,DMD_ATLAS_FILE} from './dmd-atlas.js';
 import {createAudioBufferCache} from './audio-buffer-cache.js';
-import {createEffectDecoder} from './audio-pcm.js';
+import {createEffectDecoder,decodePCM16Wave} from './audio-pcm.js';
 import {createNativeAudioPlayer} from './native-audio-player.js';
 import {openEffectBank} from './effect-bank.js';
 
@@ -18,7 +18,7 @@ export function createAudio(manifest,base,options={}) {
   function prepareSources(){
     if(!options.sourceBank)return Promise.resolve();
     if(!sourcesReady){
-      const task=Promise.all([prepareEffectSources(),options.prepareAllMusic===false?undefined:nativePlayer().prepareMusicSources()]).then(()=>undefined).catch(cause=>{throw Error('Table sounds could not be loaded. Retry loading the game.',{cause});});
+      const task=Promise.all([prepareEffectSources(),options.prepareAllMusic===false?undefined:nativePlayer().prepareMusicSources()]).then(()=>{preloadCallouts();}).catch(cause=>{throw Error('Table sounds could not be loaded. Retry loading the game.',{cause});});
       sourcesReady=task;task.catch(()=>{if(sourcesReady===task)sourcesReady=undefined;});
     }
     return sourcesReady;
@@ -30,9 +30,47 @@ export function createAudio(manifest,base,options={}) {
     const bytes=await load(entry.file);context??=new AudioContext();decodeEffect??=createEffectDecoder(context);
     return decodeEffect(bytes,entry,()=>load(entry.fallbackFile));
   });
+  let calloutPreload;
+  const publishedLines=new Set();
+  const publishedTakes=createAudioBufferCache(async name=>{
+    const text=options.liveCallouts[name];
+    const query=new URLSearchParams({text});
+    const response=await fetch(`/api/finni/callouts/${encodeURIComponent(name)}?${query}`,{signal:AbortSignal.timeout(5000)});
+    if(!response.ok)throw Error('Published take unavailable');
+    const bytes=await response.arrayBuffer();
+    if(bytes.byteLength>4000000)throw Error('Published take is too large');
+    const buffer=decodePCM16Wave(context,bytes);
+    if(buffer.sampleRate!==32000||buffer.numberOfChannels!==2||buffer.duration>30.1)throw Error('Invalid published take format');
+    const revision=response.headers.get('X-Finni-Take');
+    if(!revision)throw Error('Published take revision missing');
+    return {sourceKey:`published:${revision}`,length:buffer.length,sampleRate:buffer.sampleRate,
+      numberOfChannels:buffer.numberOfChannels,getChannelData:channel=>buffer.getChannelData(channel)};
+  });
+  function preloadCallouts(){
+    if(!options.liveCallouts||calloutPreload)return;
+    calloutPreload=(async()=>{
+      const response=await fetch('/api/finni/callouts',{signal:AbortSignal.timeout(5000)});
+      if(!response.ok)return;
+      const ids=await response.json();
+      for(const id of ids)if(Object.hasOwn(options.liveCallouts,id))publishedLines.add(id);
+      const queue=publishedLines.values();
+      await Promise.all(Array.from({length:3},async()=>{
+        for(const id of queue){
+          if(disposed)return;
+          await publishedTakes.get(id).catch(()=>{});
+        }
+      }));
+    })().catch(()=>{});
+  }
+  function loadBankSound(name){
+    const line=options.calloutAliases?.[name]??name;
+    const ready=publishedTakes.peek(line);
+    if(ready)return Promise.resolve(ready);
+    return prepareEffectSources().then(bank=>bank.get(name));
+  }
   function nativePlayer(){
     context??=new AudioContext();
-    if(!player){player=createNativeAudioPlayer(context,base,manifest,{...options,prepareMusicOnEffects:options.prepareAllMusic!==false,loadBuffer:name=>options.sourceBank?prepareEffectSources().then(bank=>bank.get(name)):buffers.get(manifest[name].file??name)});player.setMuted(muted);}
+    if(!player){player=createNativeAudioPlayer(context,base,manifest,{...options,prepareMusicOnEffects:options.prepareAllMusic!==false,loadBuffer:name=>options.sourceBank?loadBankSound(name):buffers.get(manifest[name].file??name)});player.setMuted(muted);}
     return player;
   }
   async function unlock(start=false){

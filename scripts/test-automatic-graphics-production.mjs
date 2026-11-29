@@ -69,7 +69,7 @@ try{
   const checking=await read();assert.equal(checking.disabled,true,'Start waits for the rendered table check');
   await wait('document.getElementById("play")?.textContent==="Start game"');
   const automatic=await read(),retries=automatic.trace.filter(row=>row.kind==='retry');
-  assert.equal(automatic.quality,'auto');assert.equal(automatic.cached.quality,'performance');
+  assert.equal(automatic.quality,'auto');assert.equal(automatic.cached,null,'A graphics retry is consumed at boot');
   assert.deepEqual(retries.map(row=>row.quality),['reduced','performance']);
   assert.ok(retries.every(row=>row.players==='4'));assert.equal(automatic.players,'4');
   assert.equal(automatic.trace.filter(row=>row.kind==='boot').length,3,'Automatic has a bounded pair of retries');
@@ -87,7 +87,7 @@ try{
   const context=await read();assert.deepEqual(errors,[]);
   const report={base,scope:'Production UI under a declared 75ms delay before each real RAF callback. The app counts its own completed renders and uses its real clock. No FPS value, frame result, game rule, physical state, timer or random output is supplied. Both automatic retries, preserved UI player choice, final buffer budget, explicit selection and cache reset are asserted. This is a startup policy regression, not a performance benchmark or native trajectory comparison.',checking,automatic,explicit,context,errors};
   fs.writeFileSync(path.join(output,'automatic-graphics-production.json'),JSON.stringify(report,null,2),{flag:'wx'});
-  console.log(JSON.stringify({retries,automatic:automatic.cached,explicit:explicit.quality,buffer:automatic.canvas,errors}));
+  console.log(JSON.stringify({retries,automatic:retries.at(-1)?.quality,explicit:explicit.quality,buffer:automatic.canvas,errors}));
 }catch(error){
   fs.writeFileSync(path.join(output,'automatic-graphics-failure.json'),JSON.stringify({base,error:String(error),observed:await read().catch(String),errors},null,2),{flag:'wx'});throw error;
 }finally{socket.close();}

@@ -10,7 +10,7 @@ The default “Ouch!” clip comes from [Legnalegna55’s Freesound recording](h
 
 ## Automatic insertion into the game
 
-For previously submitted recordings, reviewers approve one take per recording task in the PocketBase dashboard. Then use `scripts/import-team-voices.py` with a team-member session token in the `VOICE_TEAM_TOKEN` environment variable. Keep the token out of source files and command arguments.
+For Three.js, contributors publish the finished preview directly in Voice Studio. Published takes are loaded from PocketBase and have no approval step. The workflow below is for an optional manual VPX import of older submitted takes. For that workflow, reviewers approve one take per recording task in the PocketBase dashboard. Then use `scripts/import-team-voices.py` with a team-member session token in the `VOICE_TEAM_TOKEN` environment variable. Keep the token out of source files and command arguments.
 
 ```bash
 python3 scripts/import-team-voices.py --url https://your-game.example.com
