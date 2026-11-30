@@ -300,14 +300,26 @@ $('ai-enhance').addEventListener('click', async () => {
     return;
   }
   busy = true; controls();
-  message('ai-status', 'ElevenLabs is cleaning your recording…');
+  const controller = new AbortController();
+  const started = Date.now();
+  // Allow the proxy's 200-second read timeout to report an upstream error first.
+  const deadline = setTimeout(() => controller.abort(), 210_000);
+  message('ai-status', 'Sending your take for cleanup…');
+  const elapsed = setInterval(() => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    message('ai-status', `Waiting for the cleaned audio · ${seconds}s elapsed`);
+  }, 5000);
   try {
-    const response = await fetch('/api/voice-ai/enhance', {method:'POST', headers:{'Content-Type':'audio/wav', Authorization: session.token}, body: originalWav});
+    const response = await fetch('/api/voice-ai/enhance', {method:'POST', headers:{'Content-Type':'audio/wav', Authorization: session.token}, body: originalWav, signal: controller.signal});
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw Error(data.message || `Enhancement failed (HTTP ${response.status}). Check ElevenLabs history before retrying.`);
     }
-    const bytes = await response.arrayBuffer(), context = new AudioContext();
+    const bytes = await response.arrayBuffer();
+    clearInterval(elapsed);
+    clearTimeout(deadline);
+    message('ai-status', 'Cleaned audio received. Preparing your preview…');
+    const context = new AudioContext();
     let enhanced;
     try { enhanced = await context.decodeAudioData(bytes); }
     finally { await context.close(); }
@@ -325,8 +337,16 @@ $('ai-enhance').addEventListener('click', async () => {
     if (result) message('ai-status', 'Cleanup applied. The final preview includes your selected effects.');
     else message('ai-status', 'AI cleanup is saved, but the preview could not be prepared. Check the preview error before continuing.', true);
   } catch (error) {
-    message('ai-status', `${error.message} Your original recording is still here.`, true);
-  } finally { busy = false; controls(); }
+    const reason = controller.signal.aborted
+      ? 'Cleanup timed out. Check ElevenLabs usage before retrying because this request may have been billed.'
+      : error.message;
+    message('ai-status', `${reason} Your original recording is still here.`, true);
+  } finally {
+    clearInterval(elapsed);
+    clearTimeout(deadline);
+    busy = false;
+    controls();
+  }
 });
 function updateCast(data) {
   cast = data.cast;
