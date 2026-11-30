@@ -78,3 +78,11 @@ main{padding-bottom:40px}
 
 .take-stage input[type=range]{width:100%;margin:0;min-height:32px}
 .take-stage output{float:right;font-variant-numeric:tabular-nums;color:var(--cyan)}
+
+#take-panel.cast-only > :not(#character-panel):not(#voice-path){display:none}
+#take-panel.cast-only #character-panel{border:0;margin:0;padding:0}
+
+#voice-path{border:0;margin-inline:0;padding-inline:0;min-width:0}
+#voice-path legend{font-weight:700}
+#voice-path label{display:flex;align-items:center;gap:.6em;margin:8px 0}
+#voice-path input[type=radio]{width:1.2em;height:1.2em;margin:0}

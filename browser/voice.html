@@ -48,6 +48,13 @@
           <button id="use-original" type="button" disabled>Use original as final</button>
           <button id="download-original" type="button" disabled>Download original</button>
         </div>
+        <fieldset id="voice-path" class="take-stage">
+          <legend>Voice treatment</legend>
+          <label><input type="radio" name="voice-path" id="local-path" checked> Keep my voice</label>
+          <p class="hint">Clean up your recording or adjust its pitch, echo, and effects.</p>
+          <label><input type="radio" name="voice-path" id="character-path" aria-describedby="character-explanation"> ElevenLabs character voice</label>
+          <p id="character-explanation" class="hint">Your words and delivery come through in the character’s voice. Expect it to sound like the character you choose.</p>
+        </fieldset>
         <div class="take-stage" id="ai-controls">
           <h3>Polish</h3>
           <p class="hint">ElevenLabs can remove background noise before you apply effects.</p>
@@ -59,7 +66,26 @@
           <p id="ai-cost" class="hint"></p>
           <p id="ai-status" class="status" role="status"></p>
         </div>
-        <div class="take-stage">
+        <div class="take-stage" id="character-panel">
+          <h3>Character voice</h3>
+          <label for="character">ElevenLabs cast</label>
+          <select id="character"></select>
+          <button id="hear-demo" type="button">Hear character demo · free</button>
+          <audio id="character-demo" aria-label="Character demo" controls hidden></audio>
+          <p class="hint">Demos play saved clips. Applying a character sends your take to ElevenLabs and uses your studio allowance.</p>
+          <div class="actions">
+            <button id="convert" type="button" disabled>Apply character · uses credits</button>
+            <button id="remove-character" type="button" hidden>Remove character</button>
+          </div>
+          <details id="remix-panel" hidden><summary>Remix a character profile</summary>
+            <p>Create a shared cast member from the configured character profile. This uses one voice slot and reserves 60 seconds of studio allowance.</p>
+            <p id="remix-availability" class="hint"></p>
+            <label for="remix-role">New character</label><select id="remix-role"></select>
+            <button id="remix" type="button">Create character remix · uses credits</button>
+          </details>
+          <p id="character-status" class="status" role="status"></p>
+        </div>
+        <div class="take-stage" id="local-effects">
           <h3>Effects</h3>
           <label for="preset">Finishing effect</label><select id="preset" aria-describedby="preset-note"><option value="dry">No effect</option></select>
           <p id="preset-note" class="hint"></p>
@@ -69,10 +95,10 @@
           <input type="range" id="pitch" min="-12" max="12" value="0" step="1">
           <label for="echo">Echo <output for="echo" id="echo-value"></output></label>
           <input type="range" id="echo" min="0" max="100" value="0">
-          <label class="trim-toggle"><input id="auto-trim" type="checkbox" checked>Trim silence at the ends</label>
         </div>
         <div class="take-stage">
           <h3>Final preview</h3>
+          <label class="trim-toggle"><input id="auto-trim" type="checkbox" checked>Trim silence at the ends</label>
           <audio id="processed" aria-label="Game-ready preview" controls preload="metadata"></audio>
           <p id="edit-status" class="status" role="status"></p>
           <div class="actions">

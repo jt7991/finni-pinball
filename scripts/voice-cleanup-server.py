@@ -1,10 +1,8 @@
 """Serve paid cleanup on the private Compose network."""
 import json
-import math
 import os
 import runpy
-import sqlite3
-import time
+import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -14,8 +12,6 @@ HERE = Path(__file__).resolve().parent
 studio = runpy.run_path(str(HERE / 'serve-browser.py'))
 ai = runpy.run_path(str(HERE / 'voice-ai.py'))
 VoiceAIError = ai['VoiceAIError']
-DB = os.environ.get('VOICE_USAGE_DB', '/usage/cleanup.sqlite3')
-DAY = 86400
 
 
 def contributor(token):
@@ -37,21 +33,6 @@ def contributor(token):
     raise VoiceAIError('Sign in to Voice Studio again to use cleanup.', 401)
 
 
-def reserve(member, seconds):
-    now = int(time.time())
-    seconds = math.ceil(seconds)
-    with sqlite3.connect(DB) as db:
-        db.execute('BEGIN IMMEDIATE')
-        db.execute('DELETE FROM usage WHERE started <= ?', (now - DAY,))
-        personal, last = db.execute('SELECT COALESCE(SUM(seconds),0), MAX(started) FROM usage WHERE member=?', (member,)).fetchone()
-        total, = db.execute('SELECT COALESCE(SUM(seconds),0) FROM usage').fetchone()
-        if last is not None and now - last < 60:
-            raise VoiceAIError('Wait one minute between cleanups. No request was sent.', 429)
-        if personal + seconds > 60 or total + seconds > 300:
-            raise VoiceAIError('Cleanup allowance reached for the last 24 hours. No request was sent.', 429)
-        db.execute('INSERT INTO usage VALUES (?, ?, ?)', (member, now, seconds))
-
-
 class Cleanup(studio['Handler']):
     voice_ai_enabled = True
     voice_ai = ai
@@ -60,7 +41,7 @@ class Cleanup(studio['Handler']):
         self.member = contributor(self.headers.get('Authorization'))
 
     def reserve_cleanup(self, seconds):
-        reserve(self.member, seconds)
+        ai['reserve'](self.member, seconds)
 
     do_GET = do_POST = studio['Handler'].voice_ai_api
 
@@ -69,6 +50,5 @@ class Cleanup(studio['Handler']):
 
 
 if __name__ == '__main__':
-    with sqlite3.connect(DB) as db:
-        db.execute('CREATE TABLE IF NOT EXISTS usage (member TEXT, started INTEGER, seconds INTEGER)')
+    threading.Thread(target=ai['library']['prepare'], daemon=True).start()
     ThreadingHTTPServer(('0.0.0.0', 8080), Cleanup).serve_forever()

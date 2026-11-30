@@ -21,6 +21,7 @@ services:
     restart: unless-stopped
     environment:
       VOICE_CLEANUP_HOSTED: "1"
+      ELEVENLABS_REMIX_SOURCE_ID: ${ELEVENLABS_REMIX_SOURCE_ID:-}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
     volumes:
       - voice_cleanup_usage:/usage

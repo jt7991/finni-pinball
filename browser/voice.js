@@ -6,7 +6,16 @@ const session = requireSession();
 if (session) connectSignOut(session);
 const $ = id => document.getElementById(id);
 let decoded, originalFilename, result, savedTake, takePublished, recorder, stream, timer, clock, recording = false, busy = false;
-let settings;
+let settings, activeCharacter = null, cast = [];
+const conversions = new Map();
+const demos = new Map();
+function characterKey() { return $('character').value; }
+function characterMode() { return $('character-path').checked; }
+function clearCharacter() {
+  activeCharacter = null;
+  message('character-status', '');
+}
+
 const urls = new Map();
 let selectedCallout, addRecording;
 let aiTake = null, appliedAI = null, originalWav = null, aiOptions = null, aiLoading = false;
@@ -23,11 +32,25 @@ function replaceAudio(id, blob) {
 function controls() {
   $('select-callout').hidden = !!selectedCallout;
   $('recording-controls').hidden = !selectedCallout;
-  $('take-panel').hidden = !decoded;
+  $('take-panel').hidden = !decoded && !cast.length;
+  $('take-panel').classList.toggle('cast-only', !decoded);
+  const blocked = busy || recording;
+  $('local-path').disabled = $('character-path').disabled = blocked;
+  $('ai-controls').hidden = $('local-effects').hidden = characterMode();
+  $('character-panel').hidden = !characterMode();
+  const cached = conversions.has(characterKey());
+  $('character').disabled = blocked || !cast.length;
+  $('hear-demo').disabled = blocked || !cast.length;
+  $('convert').disabled = blocked || !decoded || !cast.length || (!cached && !aiOptions) || activeCharacter === characterKey();
+  $('convert').textContent = cached ? 'Use saved conversion · free' : 'Apply character · uses credits';
+  $('remove-character').hidden = !activeCharacter;
+  $('remove-character').disabled = blocked;
+  $('remix').disabled = blocked || !aiOptions || !$('remix-role').value;
+  $('remix-role').disabled = blocked || !$('remix-role').value;
   $('use-original').disabled = !decoded || busy || recording;
   $('download-original').disabled = !decoded;
-  $('publish').disabled = !session || !result || takePublished || busy || recording;
-  $('download').disabled = !result || busy || recording;
+  $('publish').disabled = !session || !result || (characterMode() && !activeCharacter) || takePublished || busy || recording;
+  $('download').disabled = !result || (characterMode() && !activeCharacter) || busy || recording;
   $('upload').disabled = !selectedCallout || busy || recording;
   $('record').disabled = !selectedCallout || busy;
   for (const id of ['preset','auto-trim','pitch','echo']) $(id).disabled = !selectedCallout || busy || recording;
@@ -46,8 +69,9 @@ function invalidate() {
   controls();
 }
 function changeTreatment() {
-  settings = {...PRESETS[$('preset').value], autoTrim: $('auto-trim').checked, amount: Number($('amount').value) / 100, pitch: Number($('pitch').value), echo: Number($('echo').value) / 100};
-  $('preset-note').textContent = settings.description;
+  const local = {...PRESETS[$('preset').value], autoTrim: $('auto-trim').checked, amount: Number($('amount').value) / 100, pitch: Number($('pitch').value), echo: Number($('echo').value) / 100};
+  $('preset-note').textContent = local.description;
+  settings = characterMode() ? {...PRESETS.dry, autoTrim: local.autoTrim} : local;
   invalidate();
   if (decoded) render();
 }
@@ -82,6 +106,7 @@ async function acceptAudio(blob) {
   try { audio = await context.decodeAudioData(await blob.arrayBuffer()); }
   finally { await context.close(); }
   if (!audio.duration || audio.duration > 30.1) throw new Error('Use a take of 30 seconds or less. Short lines work best.');
+  conversions.clear(); clearCharacter();
   decoded = audio; result = null; aiTake = null; appliedAI = null; originalWav = null;
   savedTake = selectedCallout;
   takePublished = false;
@@ -93,14 +118,14 @@ async function acceptAudio(blob) {
   message('record-status', `Take ready · ${audio.duration.toFixed(1)} seconds. You can record again to replace it.`);
 }
 $('publish').addEventListener('click', async () => {
-  if (!session || !result || takePublished || busy || recording) return;
+  if (!session || !result || (characterMode() && !activeCharacter) || takePublished || busy || recording) return;
   busy = true;
   controls();
   try {
     const body = new FormData();
     for (const [key, value] of Object.entries({
       contributor: session.id, speaker: session.name, line_id: savedTake.id, line_text: savedTake.text,
-      status: 'published', settings: JSON.stringify({name: settings.name, amount: settings.amount, pitch: settings.pitch, echo: settings.echo, autoTrim: settings.autoTrim}),
+      status: 'published', settings: JSON.stringify({name: settings.name, amount: settings.amount, pitch: settings.pitch, echo: settings.echo, autoTrim: settings.autoTrim, character: activeCharacter}),
     })) body.append(key, value);
     body.append('original', originalWav, `${savedTake.id}-original.wav`);
     body.append('processed', result.processed, `${savedTake.id}-finni.wav`);
@@ -119,11 +144,17 @@ $('publish').addEventListener('click', async () => {
 async function render() {
   busy = true; controls(); message('edit-status', 'Preparing preview…');
   try {
-    result = await processVoice(appliedAI ? aiTake : decoded, settings);
+    const input = characterMode() ? (conversions.get(activeCharacter) ?? decoded) : (appliedAI ? aiTake : decoded);
+    result = await processVoice(input, settings);
     if (!originalWav) originalWav = result.original;
     replaceAudio('processed', result.processed);
-    const previewStatus = `${result.duration.toFixed(2)} seconds${appliedAI ? ' · Noise cleanup applied' : ''}`;
-    message('edit-status', previewStatus);
+    const previewStatus = `${result.duration.toFixed(2)} seconds${!characterMode() && appliedAI ? ' · Noise cleanup applied' : ''}`;
+    const name = activeCharacter && cast.find(item => item.id === activeCharacter)?.name;
+    if (characterMode() && !activeCharacter) {
+      $('processed').removeAttribute('src');
+      $('processed').load();
+      message('edit-status', 'Apply a character to hear the final preview.');
+    } else message('edit-status', name ? previewStatus + ' · ' + name : previewStatus);
 
   } catch (error) { result = null; message('edit-status', `Could not process audio: ${error.message}`, true); }
   finally { busy = false; controls(); }
@@ -152,7 +183,7 @@ $('record').addEventListener('click', async () => {
   busy = true; controls();
   try {
     stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-    $('original').pause(); $('processed').pause();
+    for (const player of document.querySelectorAll('audio')) player.pause();
     recorder = new MediaRecorder(stream); const chunks = [];
     recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
     recorder.onstop = async () => {
@@ -171,7 +202,9 @@ $('record').addEventListener('click', async () => {
 window.addEventListener('pagehide', () => { if (recording) stopRecording(); else releaseMic(); });
 $('use-original').addEventListener('click', () => {
   if (!decoded || busy || recording) return;
+  clearCharacter();
   appliedAI = null;
+  $('local-path').checked = true;
   $('preset').value = 'dry';
   $('auto-trim').checked = false;
   showCleanupStatus();
@@ -189,6 +222,7 @@ $('download').addEventListener('click', () => {
 });
 
 function clearTake() {
+  conversions.clear(); clearCharacter();
   decoded = null; result = null; savedTake = null; aiTake = null; appliedAI = null; originalWav = null;
   updateAICost();
   showCleanupStatus();
@@ -240,6 +274,7 @@ async function loadAIStatus(showStatus = false) {
   try {
     const response = await fetch('/api/voice-ai/options', {headers: {Authorization: session.token}});
     const data = await response.json().catch(() => ({}));
+    if (data.cast) updateCast(data);
     if (!response.ok || !data.enabled || data.tool !== 'audio_isolation') throw Error(data.message || 'ElevenLabs is unavailable.');
     aiOptions = data;
     message('ai-status', showStatus ? 'ElevenLabs is connected.' : '');
@@ -255,6 +290,7 @@ async function loadAIStatus(showStatus = false) {
 $('ai-refresh').addEventListener('click', () => loadAIStatus(true));
 $('ai-reset').addEventListener('click', async () => {
   if (busy || recording || !decoded) return;
+  clearCharacter();
   appliedAI = null;
   message('ai-status', 'Using your original recording. You can reapply the saved AI cleanup at no extra cost.');
   await render();
@@ -262,6 +298,7 @@ $('ai-reset').addEventListener('click', async () => {
 $('ai-enhance').addEventListener('click', async () => {
   if (busy || recording || !decoded || !originalWav || (!aiOptions && !aiTake) || appliedAI) return;
   if (aiTake) {
+    clearCharacter();
     appliedAI = true;
     await render();
     message('ai-status', result ? 'Reapplied the saved AI cleanup. No new request was sent.' : 'The saved cleanup could not be previewed. Check the preview error.', !result);
@@ -286,6 +323,7 @@ $('ai-enhance').addEventListener('click', async () => {
     for (let channel = 0; channel < enhanced.numberOfChannels; channel++) {
       cropped.copyToChannel(enhanced.getChannelData(channel).subarray(0, length), channel);
     }
+    clearCharacter();
     aiTake = cropped; appliedAI = true;
     updateAICost();
     await render();
@@ -294,5 +332,90 @@ $('ai-enhance').addEventListener('click', async () => {
   } catch (error) {
     message('ai-status', `${error.message} Your original recording is still here.`, true);
   } finally { busy = false; controls(); }
+});
+function updateCast(data) {
+  cast = data.cast;
+  const previous = $('character').value;
+  $('character').replaceChildren(...cast.map(item => new Option(item.name, item.id)));
+  if (cast.some(item => item.id === previous)) $('character').value = previous;
+  const roles = Object.entries(data.remixes || {});
+  $('remix-role').replaceChildren(...roles.map(([id, name]) => new Option(name, id)));
+  $('remix-panel').hidden = false;
+  $('remix-availability').textContent = roles.length ? '' : data.remix_configured
+    ? 'The shared remixes are already in the cast.' : 'Set ELEVENLABS_REMIX_SOURCE_ID to an eligible character profile to enable remixing.';
+}
+async function characterRequest(path, options) {
+  const response = await fetch('/api/voice-ai/' + path, {...options, headers: {
+    Authorization: session.token, ...options?.headers,
+  }});
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw Error(data.message || 'Character request failed. Check usage before retrying.');
+  }
+  return response;
+}
+function changeVoicePath() {
+  activeCharacter = characterMode() && conversions.has(characterKey()) ? characterKey() : null;
+  message('character-status', '');
+  $('character-demo').pause();
+  $('character-demo').hidden = true;
+  changeTreatment();
+}
+$('local-path').addEventListener('change', changeVoicePath);
+$('character-path').addEventListener('change', changeVoicePath);
+$('character').addEventListener('change', () => {
+  $('character-demo').pause();
+  $('character-demo').hidden = true;
+  changeVoicePath();
+});
+$('hear-demo').addEventListener('click', async () => {
+  const id = $('character').value;
+  try {
+    if (!demos.has(id)) {
+      const response = await characterRequest('demo/' + id);
+      demos.set(id, URL.createObjectURL(await response.blob()));
+    }
+    if (!characterMode() || $('character').value !== id || recording) return;
+    const player = $('character-demo');
+    player.src = demos.get(id);
+    player.hidden = false;
+    await player.play();
+  } catch (error) { message('character-status', error.message, true); }
+});
+$('convert').addEventListener('click', async () => {
+  if ($('convert').disabled) return;
+  busy = true; controls();
+  const id = $('character').value, key = characterKey();
+  try {
+    if (!conversions.has(key)) {
+      message('character-status', 'Converting your performance…');
+      const body = originalWav;
+      const response = await characterRequest('change/' + id, {method:'POST', headers:{'Content-Type':'audio/wav'}, body});
+      const context = new AudioContext();
+      try {
+        const audio = await context.decodeAudioData(await response.arrayBuffer());
+        if (!audio.duration || audio.duration > 30.1) throw Error('Converted audio exceeds the game’s duration limit.');
+        conversions.set(key, audio);
+      } finally { await context.close(); }
+    }
+    activeCharacter = key;
+    await render();
+    message('character-status', 'Character conversion saved for this take.');
+  } catch (error) { message('character-status', error.message, true); }
+  finally { busy = false; controls(); }
+});
+$('remove-character').addEventListener('click', () => { clearCharacter(); render(); });
+$('remix').addEventListener('click', async () => {
+  if ($('remix').disabled) return;
+  busy = true; controls();
+  const name = $('remix-role').selectedOptions[0].textContent;
+  try {
+    const response = await characterRequest('remix/' + $('remix-role').value, {method:'POST'});
+    updateCast(await response.json());
+    $('character').value = cast.find(item => item.name === name).id;
+    $('character').dispatchEvent(new Event('change'));
+    message('character-status', 'Remix saved. Play its demo for free.');
+  } catch (error) { message('character-status', error.message, true); }
+  finally { busy = false; controls(); }
 });
 if (session) loadAIStatus();

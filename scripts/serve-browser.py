@@ -50,7 +50,8 @@ class Handler(SimpleHTTPRequestHandler):
     voice_ai_enabled = False
     voice_ai = None
     table_path = ROOT / 'output/live-vpx/Finni-Big-Day.vpx'
-    reserve_cleanup = None
+    def reserve_cleanup(self, seconds):
+        self.voice_ai['reserve']('local-studio', seconds)
 
     def authorize_cleanup(self):
         # AI requests must arrive locally, directly or through the configured HTTPS proxy.
@@ -76,7 +77,18 @@ class Handler(SimpleHTTPRequestHandler):
             self.authorize_cleanup()
             if self.command == 'GET' and route.path == '/api/voice-ai/options':
                 send_json(200, self.voice_ai['options']())
-            elif self.command == 'POST' and route.path == '/api/voice-ai/enhance':
+            elif self.command == 'GET' and route.path.startswith('/api/voice-ai/demo/'):
+                payload = self.voice_ai['demo'](route.path.split('/')[-1])
+                self.send_response(200)
+                self.send_header('Content-Type', 'audio/mpeg')
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            elif self.command == 'POST' and route.path.startswith('/api/voice-ai/remix/'):
+                self.voice_ai['remix'](route.path.split('/')[-1], self.reserve_cleanup)
+                send_json(200, self.voice_ai['options']())
+            elif self.command == 'POST' and (route.path == '/api/voice-ai/enhance' or route.path.startswith('/api/voice-ai/change/')):
+                character = route.path.split('/')[-1] if '/change/' in route.path else None
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= self.voice_ai['MAX_AUDIO']:
                     send_json(413, {'message': 'Use a recording of 30 seconds or less and under 4 MB.'})
@@ -84,7 +96,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.headers.get('Content-Type', '').split(';')[0] != 'audio/wav':
                     send_json(415, {'message': 'Enhancement requires a game-format WAV.'})
                     return
-                payload, content_type = self.voice_ai['enhance'](self.rfile.read(size), self.reserve_cleanup)
+                payload, content_type = self.voice_ai['enhance'](self.rfile.read(size), self.reserve_cleanup, character)
                 self.send_response(200)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(payload)))
@@ -212,6 +224,7 @@ def main():
     Handler.voice_ai_enabled = args.voice_ai
     if args.voice_ai:
         Handler.voice_ai = runpy.run_path(str(ROOT / "scripts/voice-ai.py"))
+        Handler.voice_ai['library']['prepare']()
     Handler.table_path = args.table.resolve()
     if not args.voice_only:
         if not Handler.table_path.is_file():
