@@ -64,65 +64,58 @@ export function calloutCatalog(session, lines, groups, selectLine) {
 
   function renderTakes(id) {
     const {credits: view, record} = rows.get(id);
-    const recordings = [...(takes.get(id)?.values() ?? [])].sort((a, b) =>
-      b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
-    const published = recordings.find(take => take.status === 'published' && take.line_text === lines[id]);
+    const published = takes.get(id);
     const owned = published?.contributor === session.id;
     record.disabled = !loaded || (!!published && !owned);
     record.textContent = published ? (owned ? 'Re-record' : 'Recorded') : 'Record';
     record.setAttribute('aria-label', published
       ? (owned ? `Re-record ${lines[id]}` : `${lines[id]} recorded by ${published.speaker}`)
       : `Select ${lines[id]} to record`);
+    view.querySelector('audio')?.pause();
     view.replaceChildren();
-    if (published) {
-      const attribution = document.createElement('p');
-      attribution.textContent = `Recorded by ${published.speaker}`;
-      view.append(attribution);
-    }
-    if (!recordings.length) {
+    if (!published) {
       const empty = document.createElement('p');
       empty.textContent = 'No recordings yet';
       view.append(empty);
       return;
     }
-    for (const take of recordings) {
-      const entry = document.createElement('div');
-      entry.className = 'recording-credit';
-      const credit = document.createElement('span');
-      credit.textContent = take.speaker || 'Recorder unknown';
-      credit.title = dateFormat.format(new Date(take.created));
-      const listen = document.createElement('button');
-      listen.type = 'button';
-      listen.textContent = 'Listen';
-      listen.setAttribute('aria-label', `Listen to ${credit.textContent} record ${take.line_text}`);
-      listen.addEventListener('click', async () => {
-        listen.disabled = true;
-        try {
-          const {token} = await voiceRequest(session, '/api/files/token', {method: 'POST'});
-          const player = document.createElement('audio');
-          player.controls = true;
-          player.setAttribute('aria-label', listen.getAttribute('aria-label'));
-          player.src = `/api/files/${take.collectionId}/${take.id}/${encodeURIComponent(take.processed)}?token=${encodeURIComponent(token)}`;
-          player.addEventListener('error', () => { listen.textContent = 'Retry audio'; player.replaceWith(listen); }, {once: true});
-          listen.replaceWith(player);
-          player.play().catch(() => {});
-        } catch {
-          listen.textContent = 'Retry audio';
-        } finally {
-          listen.disabled = false;
-        }
-      });
-      entry.append(credit, listen);
-      view.append(entry);
-    }
+    const entry = document.createElement('div');
+    entry.className = 'recording-credit';
+    const credit = document.createElement('span');
+    credit.textContent = `Recorded by ${published.speaker}`;
+    credit.title = dateFormat.format(new Date(published.created));
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.textContent = 'Listen';
+    listen.setAttribute('aria-label', `Listen to ${published.speaker} record ${published.line_text}`);
+    listen.addEventListener('click', async () => {
+      listen.disabled = true;
+      try {
+        const {token} = await voiceRequest(session, '/api/files/token', {method: 'POST'});
+        if (!listen.isConnected) return;
+        const player = document.createElement('audio');
+        player.controls = true;
+        player.setAttribute('aria-label', listen.getAttribute('aria-label'));
+        player.src = `/api/files/${published.collectionId}/${published.id}/${encodeURIComponent(published.processed)}?token=${encodeURIComponent(token)}`;
+        player.addEventListener('error', () => { listen.textContent = 'Retry audio'; player.replaceWith(listen); }, {once: true});
+        listen.replaceWith(player);
+        player.play().catch(() => {});
+      } catch {
+        listen.textContent = 'Retry audio';
+      } finally {
+        listen.disabled = false;
+      }
+    });
+    entry.append(credit, listen);
+    view.append(entry);
   }
 
   function add(take) {
-    if (!rows.has(take.line_id)) return;
-    if (!takes.has(take.line_id)) takes.set(take.line_id, new Map());
-    const recordings = takes.get(take.line_id);
-    if (recordings.has(take.id)) return;
-    recordings.set(take.id, take);
+    if (!rows.has(take.line_id) || take.status !== 'published' || take.line_text !== lines[take.line_id]) return;
+    const current = takes.get(take.line_id);
+    // Match the live audio endpoint's descending (created, id) order.
+    if (current && (current.created > take.created || (current.created === take.created && current.id >= take.id))) return;
+    takes.set(take.line_id, take);
     if (loaded) renderTakes(take.line_id);
   }
 
@@ -158,7 +151,7 @@ export function calloutCatalog(session, lines, groups, selectLine) {
   }
   async function load() {
     for (let page = 1; ; page++) {
-      const records = await voiceRequest(session, `/api/collections/voice_takes/records?sort=-created,-id&page=${page}&perPage=100`);
+      const records = await voiceRequest(session, `/api/collections/voice_takes/records?filter=status%3D%22published%22&sort=-created,-id&page=${page}&perPage=100`);
       records.items.forEach(add);
       if (page >= records.totalPages) break;
     }
