@@ -5,8 +5,8 @@ import {requireSession, connectSignOut, voiceRequest} from './voice-session.js';
 const session = requireSession();
 if (session) connectSignOut(session);
 const $ = id => document.getElementById(id);
-let decoded, result, savedTake, takePublished, recorder, stream, timer, clock, recording = false, busy = false;
-let settings = {...PRESETS.natural};
+let decoded, originalFilename, result, savedTake, takePublished, recorder, stream, timer, clock, recording = false, busy = false;
+let settings;
 const urls = new Map();
 let selectedCallout, addRecording;
 let aiTake = null, appliedAI = null, originalWav = null, aiOptions = null, aiLoading = false;
@@ -24,12 +24,14 @@ function controls() {
   $('select-callout').hidden = !!selectedCallout;
   $('recording-controls').hidden = !selectedCallout;
   $('take-panel').hidden = !decoded;
-  $('ai-controls').hidden = !aiOptions && !aiTake && !$('ai-status').textContent;
+  $('use-original').disabled = !decoded || busy || recording;
+  $('download-original').disabled = !decoded;
   $('publish').disabled = !session || !result || takePublished || busy || recording;
   $('download').disabled = !result || busy || recording;
   $('upload').disabled = !selectedCallout || busy || recording;
   $('record').disabled = !selectedCallout || busy;
   for (const id of ['preset','auto-trim']) $(id).disabled = !selectedCallout || busy || recording;
+  $('amount').disabled = $('preset').value === 'dry' || busy || recording;
   $('ai-enhance').disabled = (!aiOptions && !aiTake) || !originalWav || !!appliedAI || busy || recording || aiLoading;
   $('ai-enhance').textContent = aiTake ? 'Reapply cleanup' : 'Clean up with ElevenLabs';
   $('ai-enhance').hidden = !!appliedAI || (!aiOptions && !aiTake);
@@ -44,25 +46,13 @@ function invalidate() {
   controls();
 }
 function changeTreatment() {
-  settings = {...PRESETS[$('preset').value], autoTrim: $('auto-trim').checked};
+  settings = {...PRESETS[$('preset').value], autoTrim: $('auto-trim').checked, amount: Number($('amount').value)};
   $('preset-note').textContent = settings.description;
   invalidate();
   if (decoded) render();
 }
-$('preset').replaceChildren();
-const presetGroups = new Map();
-for (const label of ['Pitch & tuning', 'Character tone', 'Studio & speakers']) {
-  const group = document.createElement('optgroup'); group.label = label;
-  presetGroups.set(label, group); $('preset').append(group);
-}
-for (const [id, preset] of Object.entries(PRESETS)) {
-  let group = 'Studio & speakers';
-  if (preset.pitch || preset.tuning || preset.wobble) group = 'Pitch & tuning';
-  else if (['gremlin', 'plush', 'sprite', 'robot', 'villain'].includes(id)) group = 'Character tone';
-  const option = document.createElement('option'); option.value = id; option.textContent = preset.name;
-  presetGroups.get(group).append(option);
-}
-$('preset').value = 'natural';
+$('preset').replaceChildren(...Object.entries(PRESETS).map(([id, preset]) => new Option(preset.name, id)));
+$('amount').addEventListener('change', changeTreatment);
 $('preset').addEventListener('change', changeTreatment);
 $('auto-trim').addEventListener('change', changeTreatment);
 changeTreatment();
@@ -77,7 +67,9 @@ async function acceptAudio(blob) {
   savedTake = selectedCallout;
   takePublished = false;
   updateAICost();
-  if (aiOptions) message('ai-status', '');
+  showCleanupStatus();
+  const extension = {'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav'}[blob.type.split(';')[0]];
+  originalFilename = blob.name || (extension ? `${savedTake.id}-original.${extension}` : '');
   replaceAudio('original', blob);
   message('record-status', `Take ready · ${audio.duration.toFixed(1)} seconds. You can record again to replace it.`);
 }
@@ -89,7 +81,7 @@ $('publish').addEventListener('click', async () => {
     const body = new FormData();
     for (const [key, value] of Object.entries({
       contributor: session.id, speaker: session.name, line_id: savedTake.id, line_text: savedTake.text,
-      status: 'published', settings: JSON.stringify({name: settings.name}),
+      status: 'published', settings: JSON.stringify({name: settings.name, amount: settings.amount, autoTrim: settings.autoTrim}),
     })) body.append(key, value);
     body.append('original', originalWav, `${savedTake.id}-original.wav`);
     body.append('processed', result.processed, `${savedTake.id}-finni.wav`);
@@ -158,6 +150,20 @@ $('record').addEventListener('click', async () => {
   } catch (error) { releaseMic(); busy = false; controls(); message('record-status', 'Microphone unavailable. Allow microphone access and retry, or upload audio.', true); }
 });
 window.addEventListener('pagehide', () => { if (recording) stopRecording(); else releaseMic(); });
+$('use-original').addEventListener('click', () => {
+  if (!decoded || busy || recording) return;
+  appliedAI = null;
+  $('preset').value = 'dry';
+  $('auto-trim').checked = false;
+  showCleanupStatus();
+  changeTreatment();
+});
+$('download-original').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = urls.get('original');
+  link.download = originalFilename;
+  link.click();
+});
 $('download').addEventListener('click', () => {
   const link = document.createElement('a'); link.href = urls.get('processed');
   link.download = `${savedTake.id}-finni.wav`; link.click();
@@ -166,7 +172,7 @@ $('download').addEventListener('click', () => {
 function clearTake() {
   decoded = null; result = null; savedTake = null; aiTake = null; appliedAI = null; originalWav = null;
   updateAICost();
-  if (aiOptions) message('ai-status', '');
+  showCleanupStatus();
   for (const id of ['original','processed']) {
     $(id).pause(); $(id).removeAttribute('src'); $(id).load();
     if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
@@ -197,6 +203,10 @@ if (session) Promise.all(['/voice-lines.json', '/voice-difficulty.json'].map(asy
 controls();
 
 
+function showCleanupStatus() {
+  message('ai-status', appliedAI ? 'Cleanup applied.' : aiOptions ? '' : 'ElevenLabs cleanup is unavailable here.');
+}
+
 function updateAICost() {
   if (!decoded || !aiOptions || aiTake) { $('ai-cost').textContent = ''; return; }
   const minimum = aiOptions.minimum_seconds;
@@ -216,7 +226,7 @@ async function loadAIStatus(showStatus = false) {
     message('ai-status', showStatus ? 'ElevenLabs is connected.' : '');
   } catch (error) {
     aiOptions = null;
-    message('ai-status', showStatus ? error.message : '', showStatus);
+    message('ai-status', showStatus ? error.message : 'ElevenLabs cleanup is unavailable here.', showStatus);
   } finally {
     aiLoading = false;
     updateAICost();
@@ -260,7 +270,7 @@ $('ai-enhance').addEventListener('click', async () => {
     aiTake = cropped; appliedAI = true;
     updateAICost();
     await render();
-    if (result) message('ai-status', 'AI cleanup applied. Your original is available in settings.');
+    if (result) message('ai-status', 'Cleanup applied. The final preview includes your selected effects.');
     else message('ai-status', 'AI cleanup is saved, but the preview could not be prepared. Check the preview error before continuing.', true);
   } catch (error) {
     message('ai-status', `${error.message} Your original recording is still here.`, true);

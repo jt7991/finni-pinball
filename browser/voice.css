@@ -44,7 +44,9 @@ audio{display:block;width:100%;margin:8px 0 0;min-height:44px}
 
 .trim-toggle{display:flex;align-items:flex-start;gap:12px;margin-block:24px;font-size:.875rem;cursor:pointer}.trim-toggle input[type=checkbox]{width:20px;height:20px;padding:0;margin:2px 0 0;flex-shrink:0;accent-color:var(--cyan)}.trim-toggle small{display:block;font-size:.8125rem;color:var(--muted);font-weight:400;margin-top:6px}
 
-.take-options{border-top:1px solid var(--line);margin-top:18px}
+.take-stage{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.take-stage h3{font-size:1rem;margin:0 0 8px}
+.sound-panel .actions button{white-space:normal}
 #ai-controls .actions{margin-top:14px}
 #ai-controls p:empty{display:none}
 main{padding-bottom:40px}

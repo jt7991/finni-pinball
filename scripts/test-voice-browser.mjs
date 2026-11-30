@@ -73,7 +73,7 @@ try {
   })()`);
   assert.equal(await evaluate(`(() => {
     const preset = document.getElementById('preset');
-    preset.value = 'cartoon';
+    preset.value = 'double';
     preset.dispatchEvent(new Event('change'));
     return document.getElementById('download').disabled;
   })()`),true,'Changed settings invalidate stale export');
