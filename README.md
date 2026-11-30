@@ -80,7 +80,11 @@ Open `/voice` on the game website (also linked in Controls). You can record up t
 
 Play or download your original recording at the top of the studio. **Use original as final** skips cleanup, effects and trimming. To edit your take, apply optional noise cleanup under **Polish**, then choose an effect and listen to the **Final preview**.
 
-**No effect** is selected initially. Each of the four finishes keeps the recorded voice in front and offers Light, Medium and Strong amounts.
+**No effect** is selected initially. Choose a finish, then adjust its amount, shift the lead pitch by up to an octave in either direction, or add echo. Each selection restores its curated settings. Pitch processing uses the bundled MIT-licensed phase vocoder in a studio worker.
+
+- **Jackpot chorus** adds an upper fifth and a quick echo for a win.
+- **Pinball giant** adds a dark octave below the lead for multiball.
+- **Spinner sweep** accelerates a resonant filter behind the voice for a mode start.
 
 - **Table mic** blends a compressed speech band into the take to lift quieter syllables during instructions. [Parallel compression](https://www.fabfilter.com/learn/compression/compression-techniques-bus-parallel-and-mix-bus)
 - **Party double** layers a quieter, gently drifting copy underneath the speaker for celebrations. [Abbey Road on artificial double tracking](https://www.abbeyroad.com/news/inside-abbey-road-artificial-double-tracking-2530)

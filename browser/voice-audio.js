@@ -1,6 +1,9 @@
 // Offline processing keeps exported audio identical to the preview.
 export const PRESETS = {
-  dry: {name: 'No effect', description: 'Use the voice as recorded, with any polish you selected.'},
+  dry: {name: 'No effect', description: 'Start with your own voice. Adjust pitch or echo below if you like.'},
+  jackpot: {name: 'Jackpot chorus', description: 'A bright upper fifth joins your voice on a jackpot, followed by a short echo.', harmony: 7, cutoff: 5800, taps: [[.014, 1.1]], echo: .32, amount: .8},
+  giant: {name: 'Pinball giant', description: 'An octave-down double puts weight behind a boss or multiball announcement.', harmony: -12, cutoff: 1700, taps: [[.008, 1.4]], amount: .85},
+  spinner: {name: 'Spinner sweep', description: 'A resonant sweep pulses under your words and speeds up as the line plays.', sweep: true, taps: [[.016, 1.6]], amount: .85},
   mic: {name: 'Table mic', description: 'Bring quieter syllables forward so instructions carry over the table sounds.', presence: true},
   double: {name: 'Party double', description: 'A soft second take shadows your voice. Try it on a cheer or a multiball start.', taps: [[.024, .45]], drift: .0024, cutoff: 5400},
   room: {name: 'Game room', description: 'Short reflections put your voice in a small, lively room. Try it on a welcome or a mode start.', taps: [[.013, .19], [.023, .15], [.037, .12], [.052, .09], [.071, .06]], cutoff: 4800},
@@ -64,26 +67,56 @@ function addPresence(samples, band, rate, amount) {
   }
 }
 
+async function pitchLayers(samples, rate, pitch, harmony) {
+  if (!pitch && !harmony) return {lead: samples, layer: null};
+  const worker = new Worker(new URL('./voice-pitch-worker.js', import.meta.url), {type: 'module'});
+  try {
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = ({data}) => data.error ? reject(Error(data.error)) : resolve(data);
+      worker.onerror = () => reject(Error('Could not load the pitch processor.'));
+      const copy = samples.slice();
+      worker.postMessage({samples: copy, rate, pitch, harmony}, [copy.buffer]);
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
 async function finishVoice(samples, rate, settings) {
   const amount = settings.amount ?? .6;
-  if (!amount || (!settings.presence && !settings.taps)) return samples;
+  const pitch = settings.pitch ?? 0;
+  const echo = settings.echo ?? 0;
+  const {lead, layer} = await pitchLayers(samples, rate, pitch, amount && settings.harmony);
+  const styled = amount && (settings.presence || settings.taps);
+  if (!styled && !echo) return pitch ? level(lead) : lead;
 
   const context = new OfflineAudioContext(1, samples.length, rate);
   const input = context.createBuffer(1, samples.length, rate);
-  input.copyToChannel(samples, 0);
+  input.copyToChannel(layer ?? lead, 0);
   const source = context.createBufferSource();
   source.buffer = input;
   const filtered = context.createBiquadFilter();
   source.connect(filtered);
-  if (settings.presence) {
+  if (styled && settings.presence) {
     filtered.type = 'bandpass';
     filtered.frequency.value = 1650;
     filtered.Q.value = .65;
     filtered.connect(context.destination);
-  } else {
+  } else if (styled) {
     filtered.type = 'lowpass';
-    filtered.frequency.value = settings.cutoff;
+    filtered.frequency.value = settings.cutoff ?? 1500;
     filtered.Q.value = .1;
+    if (settings.sweep) {
+      filtered.type = 'bandpass';
+      filtered.Q.value = 2;
+      const motion = context.createOscillator();
+      const depth = context.createGain();
+      depth.gain.value = 1050;
+      motion.frequency.setValueAtTime(2, 0);
+      motion.frequency.linearRampToValueAtTime(7, Math.min(1.3, samples.length / rate));
+      motion.connect(depth).connect(filtered.frequency);
+      motion.start();
+    }
     for (const [seconds, gain] of settings.taps) {
       const delay = context.createDelay();
       delay.delayTime.value = seconds;
@@ -103,9 +136,16 @@ async function finishVoice(samples, rate, settings) {
   }
   source.start();
   const wet = (await context.startRendering()).getChannelData(0);
-  const mix = samples.slice();
-  if (settings.presence) addPresence(mix, wet, rate, amount);
+  const mix = lead.slice();
+  if (styled && settings.presence) addPresence(mix, wet, rate, amount);
   else for (let i = 0; i < mix.length; i++) mix[i] += wet[i];
+  if (echo) {
+    // Two fading repeats fit inside the take's existing playback window.
+    const delay = Math.round(.107 * rate);
+    for (let i = mix.length - 1; i >= delay; i--) {
+      mix[i] += echo * (lead[i - delay] * .72 + (i >= 2 * delay ? lead[i - 2 * delay] * .32 : 0));
+    }
+  }
   return level(mix);
 }
 

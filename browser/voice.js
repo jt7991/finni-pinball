@@ -30,7 +30,7 @@ function controls() {
   $('download').disabled = !result || busy || recording;
   $('upload').disabled = !selectedCallout || busy || recording;
   $('record').disabled = !selectedCallout || busy;
-  for (const id of ['preset','auto-trim']) $(id).disabled = !selectedCallout || busy || recording;
+  for (const id of ['preset','auto-trim','pitch','echo']) $(id).disabled = !selectedCallout || busy || recording;
   $('amount').disabled = $('preset').value === 'dry' || busy || recording;
   $('ai-enhance').disabled = (!aiOptions && !aiTake) || !originalWav || !!appliedAI || busy || recording || aiLoading;
   $('ai-enhance').textContent = aiTake ? 'Reapply cleanup' : 'Clean up with ElevenLabs';
@@ -46,16 +46,35 @@ function invalidate() {
   controls();
 }
 function changeTreatment() {
-  settings = {...PRESETS[$('preset').value], autoTrim: $('auto-trim').checked, amount: Number($('amount').value)};
+  settings = {...PRESETS[$('preset').value], autoTrim: $('auto-trim').checked, amount: Number($('amount').value) / 100, pitch: Number($('pitch').value), echo: Number($('echo').value) / 100};
   $('preset-note').textContent = settings.description;
   invalidate();
   if (decoded) render();
 }
 $('preset').replaceChildren(...Object.entries(PRESETS).map(([id, preset]) => new Option(preset.name, id)));
-$('amount').addEventListener('change', changeTreatment);
-$('preset').addEventListener('change', changeTreatment);
+function showSliderValues() {
+  for (const id of ['amount', 'pitch', 'echo']) {
+    const value = Number($(id).value);
+    const label = id === 'pitch' ? `${value > 0 ? '+' : ''}${value} semitones` : `${value}%`;
+    $(id + '-value').value = label;
+    $(id).setAttribute('aria-valuetext', label);
+  }
+}
+function selectPreset() {
+  const preset = PRESETS[$('preset').value];
+  $('amount').value = $('preset').value === 'dry' ? 0 : Math.round((preset.amount ?? .6) * 100);
+  $('pitch').value = 0;
+  $('echo').value = Math.round((preset.echo ?? 0) * 100);
+  showSliderValues();
+  changeTreatment();
+}
+for (const id of ['amount', 'pitch', 'echo']) {
+  $(id).addEventListener('input', showSliderValues);
+  $(id).addEventListener('change', changeTreatment);
+}
+$('preset').addEventListener('change', selectPreset);
 $('auto-trim').addEventListener('change', changeTreatment);
-changeTreatment();
+selectPreset();
 async function acceptAudio(blob) {
   if (blob.size > 20 * 1024 * 1024) throw new Error('Choose an audio file under 20 MB and 30 seconds.');
   const context = new AudioContext();
@@ -81,7 +100,7 @@ $('publish').addEventListener('click', async () => {
     const body = new FormData();
     for (const [key, value] of Object.entries({
       contributor: session.id, speaker: session.name, line_id: savedTake.id, line_text: savedTake.text,
-      status: 'published', settings: JSON.stringify({name: settings.name, amount: settings.amount, autoTrim: settings.autoTrim}),
+      status: 'published', settings: JSON.stringify({name: settings.name, amount: settings.amount, pitch: settings.pitch, echo: settings.echo, autoTrim: settings.autoTrim}),
     })) body.append(key, value);
     body.append('original', originalWav, `${savedTake.id}-original.wav`);
     body.append('processed', result.processed, `${savedTake.id}-finni.wav`);
@@ -156,7 +175,7 @@ $('use-original').addEventListener('click', () => {
   $('preset').value = 'dry';
   $('auto-trim').checked = false;
   showCleanupStatus();
-  changeTreatment();
+  selectPreset();
 });
 $('download-original').addEventListener('click', () => {
   const link = document.createElement('a');

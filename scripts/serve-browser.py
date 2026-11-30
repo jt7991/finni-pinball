@@ -163,7 +163,7 @@ class Handler(SimpleHTTPRequestHandler):
                   '/dmd-animations.json': ROOT / '.work/browser-assets/dmd-animations.json',
                   '/table.vpx': self.table_path,
                   '/chewy.ttf': ROOT / 'assets/fonts/chewy/Chewy-Regular.ttf'}
-        for name in ('how-to-play.html', 'how-to-play.css', 'high-scores.html', 'high-scores.css', 'high-scores.js', 'voice.html', 'voice.css', 'voice.js', 'voice-audio.js', 'voice-lines.json', 'voice-session.js', 'voice-login.html', 'voice-login.js', 'recordings.js', 'voice-difficulty.json'):
+        for name in ('how-to-play.html', 'how-to-play.css', 'high-scores.html', 'high-scores.css', 'high-scores.js', 'voice.html', 'voice.css', 'voice.js', 'voice-audio.js', 'voice-pitch-worker.js', 'vendor/voice-pitch.js', 'vendor/voice-pitch-LICENSES.txt', 'voice-lines.json', 'voice-session.js', 'voice-login.html', 'voice-login.js', 'recordings.js', 'voice-difficulty.json'):
             routes['/' + name] = ROOT / 'browser' / name
         for name in ('PressStart2P-Regular.ttf', 'DMSans.ttf'):
             routes['/fonts/' + name] = ROOT / 'browser/fonts' / name

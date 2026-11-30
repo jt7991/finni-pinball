@@ -75,3 +75,6 @@ main{padding-bottom:40px}
 @media(max-width:760px){.back-to-callouts{display:inline-block;font-size:.875rem}}
 .selected-script{font-size:1.375rem;color:var(--text);overflow-wrap:anywhere}
 .choose-callout[aria-pressed="true"]{border-color:var(--cyan);color:var(--cyan)}
+
+.take-stage input[type=range]{width:100%;margin:0;min-height:32px}
+.take-stage output{float:right;font-variant-numeric:tabular-nums;color:var(--cyan)}
