@@ -22,13 +22,20 @@ URL = 'https://dev.pivoine.art/api/packages/valknar/npm/%40valknar%2Fvpinball-wa
 INTEGRITY = 'ULJ8jF3Q8sxmkkSdC70SSKzkvaNHORPZEFuJzQbmfH9aeqh4kYmqj59KX7bNywmAxLz4yLtr8r4i/oWEo8bbSw=='
 
 
-def prepare():
+def prepare(*, optional=False):
     required = ('vpinball.js', 'vpinball.wasm', 'vpinball.data')
     if all((ENGINE / name).is_file() for name in required):
         return
     print(f'Downloading VPX WebAssembly {VERSION} (first run only)…', flush=True)
-    with urllib.request.urlopen(URL, timeout=120) as response:
-        archive = response.read()
+    try:
+        with urllib.request.urlopen(URL, timeout=120) as response:
+            archive = response.read()
+    except (urllib.error.URLError, TimeoutError) as error:
+        if not optional:
+            raise
+        print(f'VPX engine download unavailable ({error}). Building Three.js without VPX.', flush=True)
+        ENGINE.mkdir(parents=True, exist_ok=True)
+        return
     if base64.b64encode(hashlib.sha512(archive).digest()).decode() != INTEGRITY:
         raise SystemExit('Engine archive checksum mismatch')
     ENGINE.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,8 @@ three/tests
 output
 source-tables
 references
-design
+design/*
+!design/finni-callouts.json
 leaderboard
 **/__pycache__
 **/pb_data
