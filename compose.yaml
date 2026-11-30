@@ -9,8 +9,21 @@ services:
     expose:
       - "80"
     depends_on:
+      voice-cleanup:
+        condition: service_started
       pocketbase:
         condition: service_healthy
+
+  voice-cleanup:
+    build:
+      context: .
+      dockerfile: docker/voice-cleanup.Dockerfile
+    restart: unless-stopped
+    environment:
+      VOICE_CLEANUP_HOSTED: "1"
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+    volumes:
+      - voice_cleanup_usage:/usage
 
   pocketbase:
     build:
@@ -28,3 +41,4 @@ services:
 volumes:
   # Coolify scopes these names to the resource and reuses them on redeploy.
   pocketbase_data:
+  voice_cleanup_usage:

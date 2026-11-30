@@ -1,4 +1,4 @@
-"""Local-only ElevenLabs recording-enhancement bridge. Credentials stay in memory."""
+"""ElevenLabs recording-enhancement bridge. Credentials stay in memory."""
 import io
 import json
 import os
@@ -26,6 +26,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def retrieve_key():
+    key = os.environ.get('ELEVENLABS_API_KEY', '').strip()
+    if key:
+        return key
+    if os.environ.get('VOICE_CLEANUP_HOSTED'):
+        raise VoiceAIError('Set ELEVENLABS_API_KEY on the cleanup service to enable ElevenLabs.')
     secret_id = os.environ.get('ELEVENLABS_BWS_SECRET_ID')
     command = ['bws', 'secret', 'get', secret_id] if secret_id else ['bws', 'secret', 'list']
     try:
@@ -85,7 +90,7 @@ def options():
     return {'enabled': True, 'provider': 'elevenlabs', 'tool': 'audio_isolation', 'price_per_minute': .12, 'minimum_seconds': MIN_ISOLATION_SECONDS}
 
 
-def enhance(audio):
+def enhance(audio, reserve=None):
     if len(audio) > MAX_AUDIO:
         raise VoiceAIError('Use a recording under 30 seconds and 4 MB.', 413)
     try:
@@ -114,6 +119,8 @@ def enhance(audio):
         boundary = 'finni-' + secrets.token_hex(16)
         parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="file_format"\r\n\r\nother\r\n'.encode()]
         parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="take.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode(), audio, f'\r\n--{boundary}--\r\n'.encode()])
+        if reserve:
+            reserve(max(frames / 32000, MIN_ISOLATION_SECONDS))
         data, headers = api_request('/v1/audio-isolation', key, b''.join(parts), f'multipart/form-data; boundary={boundary}')
         if not data or not headers.get('Content-Type', '').lower().startswith('audio/'):
             raise VoiceAIError('ElevenLabs returned no usable audio. Check usage before trying again.', 502)

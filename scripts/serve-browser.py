@@ -50,6 +50,16 @@ class Handler(SimpleHTTPRequestHandler):
     voice_ai_enabled = False
     voice_ai = None
     table_path = ROOT / 'output/live-vpx/Finni-Big-Day.vpx'
+    reserve_cleanup = None
+
+    def authorize_cleanup(self):
+        # AI requests must arrive locally, directly or through the configured HTTPS proxy.
+        host = urlsplit('http://' + self.headers.get('Host', '')).hostname
+        local_host = host in ('localhost', '127.0.0.1', '::1')
+        proxy_host = bool(self.voice_origin and host == urlsplit(self.voice_origin).hostname)
+        if not ipaddress.ip_address(self.client_address[0]).is_loopback or not (local_host or proxy_host):
+            raise self.voice_ai['VoiceAIError']('Open the studio on localhost or its configured Tailscale HTTPS address.', 403)
+
     def voice_ai_api(self):
         def send_json(status, payload):
             body = json.dumps(payload).encode()
@@ -61,15 +71,9 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.voice_ai_enabled:
             send_json(503, {'message': 'ElevenLabs is available locally when the server is started with --voice-ai.'})
             return
-        # AI requests must arrive locally, directly or through the configured HTTPS proxy.
-        host = urlsplit('http://' + self.headers.get('Host', '')).hostname
-        local_host = host in ('localhost', '127.0.0.1', '::1')
-        proxy_host = bool(self.voice_origin and host == urlsplit(self.voice_origin).hostname)
-        if not ipaddress.ip_address(self.client_address[0]).is_loopback or not (local_host or proxy_host):
-            send_json(403, {'message': 'Open the studio on localhost or its configured Tailscale HTTPS address.'})
-            return
         route = urlsplit(self.path)
         try:
+            self.authorize_cleanup()
             if self.command == 'GET' and route.path == '/api/voice-ai/options':
                 send_json(200, self.voice_ai['options']())
             elif self.command == 'POST' and route.path == '/api/voice-ai/enhance':
@@ -80,7 +84,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.headers.get('Content-Type', '').split(';')[0] != 'audio/wav':
                     send_json(415, {'message': 'Enhancement requires a game-format WAV.'})
                     return
-                payload, content_type = self.voice_ai['enhance'](self.rfile.read(size))
+                payload, content_type = self.voice_ai['enhance'](self.rfile.read(size), self.reserve_cleanup)
                 self.send_response(200)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(payload)))

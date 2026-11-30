@@ -238,7 +238,7 @@ async function loadAIStatus(showStatus = false) {
   if (showStatus) message('ai-status', 'Checking ElevenLabs…');
   controls();
   try {
-    const response = await fetch('/api/voice-ai/options');
+    const response = await fetch('/api/voice-ai/options', {headers: {Authorization: session.token}});
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.enabled || data.tool !== 'audio_isolation') throw Error(data.message || 'ElevenLabs is unavailable.');
     aiOptions = data;
@@ -270,7 +270,7 @@ $('ai-enhance').addEventListener('click', async () => {
   busy = true; controls();
   message('ai-status', 'ElevenLabs is cleaning your recording…');
   try {
-    const response = await fetch('/api/voice-ai/enhance', {method:'POST', headers:{'Content-Type':'audio/wav'}, body: originalWav});
+    const response = await fetch('/api/voice-ai/enhance', {method:'POST', headers:{'Content-Type':'audio/wav', Authorization: session.token}, body: originalWav});
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw Error(data.message || `Enhancement failed (HTTP ${response.status}). Check ElevenLabs history before retrying.`);
@@ -295,4 +295,4 @@ $('ai-enhance').addEventListener('click', async () => {
     message('ai-status', `${error.message} Your original recording is still here.`, true);
   } finally { busy = false; controls(); }
 });
-loadAIStatus();
+if (session) loadAIStatus();
