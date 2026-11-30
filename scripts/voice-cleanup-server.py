@@ -38,10 +38,7 @@ class Cleanup(studio['Handler']):
     voice_ai = ai
 
     def authorize_cleanup(self):
-        self.member = contributor(self.headers.get('Authorization'))
-
-    def reserve_cleanup(self, seconds):
-        ai['reserve'](self.member, seconds)
+        contributor(self.headers.get('Authorization'))
 
     do_GET = do_POST = studio['Handler'].voice_ai_api
 

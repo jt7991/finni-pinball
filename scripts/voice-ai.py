@@ -2,8 +2,6 @@
 import base64
 import io
 import json
-import math
-import time
 import os
 import re
 import runpy
@@ -18,7 +16,6 @@ import wave
 
 MIN_ISOLATION_SECONDS = 6
 MAX_AUDIO = 4_000_000
-ENHANCEMENT_LOCK = threading.Lock()
 
 
 class VoiceAIError(Exception):
@@ -97,6 +94,7 @@ VARIANTS = {
     'mascot': ('Pinball mascot', 'Make this a playful arcade mascot with quick, springy delivery and clear consonants.'),
     'ringmaster': ('Jackpot ringmaster', 'Make this a theatrical carnival ringmaster with rounded vowels and a triumphant jackpot announcement.'),
 }
+REMIX_LOCKS = {role: threading.Lock() for role in VARIANTS}
 REMIX_SCRIPT = 'Step right up to the pinball party! The lights are flashing, the spinner is ready, and one more shot will start the jackpot celebration.'
 
 
@@ -104,22 +102,6 @@ def state_path():
     path = Path(os.environ.get('VOICE_USAGE_DB', '/usage/cleanup.sqlite3') if os.environ.get('VOICE_CLEANUP_HOSTED') else library['DEMOS'] / 'variants.sqlite3')
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def reserve(member, seconds):
-    now = int(time.time())
-    seconds = math.ceil(seconds)
-    with sqlite3.connect(state_path()) as db:
-        db.execute('CREATE TABLE IF NOT EXISTS usage (member TEXT, started INTEGER, seconds INTEGER)')
-        db.execute('BEGIN IMMEDIATE')
-        db.execute('DELETE FROM usage WHERE started <= ?', (now - 86400,))
-        personal, last = db.execute('SELECT COALESCE(SUM(seconds),0), MAX(started) FROM usage WHERE member=?', (member,)).fetchone()
-        total, = db.execute('SELECT COALESCE(SUM(seconds),0) FROM usage').fetchone()
-        if last is not None and now - last < 60:
-            raise VoiceAIError('Wait one minute between ElevenLabs requests. No request was sent.', 429)
-        if personal + seconds > 60 or total + seconds > 300:
-            raise VoiceAIError('ElevenLabs allowance reached for the last 24 hours. No request was sent.', 429)
-        db.execute('INSERT INTO usage VALUES (?, ?, ?)', (member, now, seconds))
 
 
 def remix_db():
@@ -163,20 +145,16 @@ def options():
     return info
 
 
-def remix(role, reserve):
+def remix(role):
     source = os.environ.get('ELEVENLABS_REMIX_SOURCE_ID', '')
     if role not in VARIANTS or not re.fullmatch(r'[a-zA-Z0-9]{20}', source):
         raise VoiceAIError('Configure an eligible character profile for remixing.', 400)
-    if not ENHANCEMENT_LOCK.acquire(False):
-        raise VoiceAIError('Another voice request is running.', 409)
     try:
-        with remix_db() as db:
+        with REMIX_LOCKS[role], remix_db() as db:
             if db.execute('SELECT 1 FROM variants WHERE role=?', (role,)).fetchone():
                 return
             name, description = VARIANTS[role]
             key = retrieve_key()
-            if reserve:
-                reserve(60)
             def post(path, fields):
                 return json.loads(api_request(path, key, json.dumps(fields).encode(), 'application/json')[0])
             preview = post('/v1/text-to-voice/' + source + '/remix', {
@@ -189,11 +167,9 @@ def remix(role, reserve):
             db.execute('INSERT INTO variants VALUES (?, ?, ?)', (role, voice, audio))
     except (ValueError, KeyError, IndexError, TypeError):
         raise VoiceAIError('ElevenLabs returned an incomplete remix. Check usage before retrying.', 502) from None
-    finally:
-        ENHANCEMENT_LOCK.release()
 
 
-def enhance(audio, reserve=None, character=None):
+def enhance(audio, character=None):
     if character is not None and character not in {item['id'] for item in catalog()}:
         raise VoiceAIError('Choose a character from the studio cast.', 400)
     if len(audio) > MAX_AUDIO:
@@ -217,21 +193,14 @@ def enhance(audio, reserve=None, character=None):
             wav.setparams((2, 2, 32000, 0, 'NONE', 'not compressed'))
             wav.writeframes(samples + bytes(padding_frames * 4))
         audio = padded.getvalue()
-    if not ENHANCEMENT_LOCK.acquire(blocking=False):
-        raise VoiceAIError('An enhancement is already running. Wait for it to finish; no additional request was sent.', 409)
-    try:
-        key = retrieve_key()
-        boundary = 'finni-' + secrets.token_hex(16)
-        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="file_format"\r\n\r\nother\r\n'.encode()]
-        if character:
-            parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="model_id"\r\n\r\neleven_multilingual_sts_v2\r\n'.encode()]
-        parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="take.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode(), audio, f'\r\n--{boundary}--\r\n'.encode()])
-        if reserve:
-            reserve(max(frames / 32000, MIN_ISOLATION_SECONDS))
-        path = '/v1/voice-changer/' + character if character else '/v1/audio-isolation'
-        data, headers = api_request(path, key, b''.join(parts), f'multipart/form-data; boundary={boundary}')
-        if not data or not headers.get('Content-Type', '').lower().startswith('audio/'):
-            raise VoiceAIError('ElevenLabs returned no usable audio. Check usage before trying again.', 502)
-        return data, headers.get('Content-Type').split(';')[0]
-    finally:
-        ENHANCEMENT_LOCK.release()
+    key = retrieve_key()
+    boundary = 'finni-' + secrets.token_hex(16)
+    parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="file_format"\r\n\r\nother\r\n'.encode()]
+    if character:
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="model_id"\r\n\r\neleven_multilingual_sts_v2\r\n'.encode()]
+    parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="take.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode(), audio, f'\r\n--{boundary}--\r\n'.encode()])
+    path = '/v1/voice-changer/' + character if character else '/v1/audio-isolation'
+    data, headers = api_request(path, key, b''.join(parts), f'multipart/form-data; boundary={boundary}')
+    if not data or not headers.get('Content-Type', '').lower().startswith('audio/'):
+        raise VoiceAIError('ElevenLabs returned no usable audio. Check usage before trying again.', 502)
+    return data, headers.get('Content-Type').split(';')[0]
