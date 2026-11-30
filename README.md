@@ -80,7 +80,7 @@ Open `/voice` on the game website (also linked in Controls). You can record up t
 
 Play or download your original recording at the top of the studio. **Use original as final** skips cleanup, effects and trimming. Choose **Keep my voice** for optional noise cleanup under **Polish**, local presets, pitch and echo. Choose **ElevenLabs character voice** to convert your original performance directly. Switching paths is free.
 
-**No effect** is selected initially. Choose a finish, then adjust its amount, shift the lead pitch by up to an octave in either direction, or add echo. Each selection restores its curated settings. Pitch processing uses the bundled MIT-licensed phase vocoder in a studio worker.
+**No effect** is selected initially. Choose a finish, then adjust its amount, shift the lead pitch by up to an octave in either direction, or add echo. Switching finishes keeps all three slider settings. Pitch processing uses the bundled MIT-licensed phase vocoder in a studio worker.
 
 - **Jackpot chorus** adds an upper fifth and a quick echo for a win.
 - **Pinball giant** adds a dark octave below the lead for multiball.

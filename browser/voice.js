@@ -84,21 +84,14 @@ function showSliderValues() {
     $(id).setAttribute('aria-valuetext', label);
   }
 }
-function selectPreset() {
-  const preset = PRESETS[$('preset').value];
-  $('amount').value = $('preset').value === 'dry' ? 0 : Math.round((preset.amount ?? .6) * 100);
-  $('pitch').value = 0;
-  $('echo').value = Math.round((preset.echo ?? 0) * 100);
-  showSliderValues();
-  changeTreatment();
-}
 for (const id of ['amount', 'pitch', 'echo']) {
   $(id).addEventListener('input', showSliderValues);
   $(id).addEventListener('change', changeTreatment);
 }
-$('preset').addEventListener('change', selectPreset);
+$('preset').addEventListener('change', changeTreatment);
 $('auto-trim').addEventListener('change', changeTreatment);
-selectPreset();
+showSliderValues();
+changeTreatment();
 async function acceptAudio(blob) {
   if (blob.size > 20 * 1024 * 1024) throw new Error('Choose an audio file under 20 MB and 30 seconds.');
   const context = new AudioContext();
@@ -208,7 +201,9 @@ $('use-original').addEventListener('click', () => {
   $('preset').value = 'dry';
   $('auto-trim').checked = false;
   showCleanupStatus();
-  selectPreset();
+  for (const id of ['amount', 'pitch', 'echo']) $(id).value = $(id).defaultValue;
+  showSliderValues();
+  changeTreatment();
 });
 $('download-original').addEventListener('click', () => {
   const link = document.createElement('a');
