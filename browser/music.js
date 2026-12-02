@@ -1,6 +1,31 @@
 // A one-sample silent WAV lets the Start gesture authorize the shared player.
 const silence = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
 
+export const soundtrackGain = 10 ** (2 / 20);
+
+// Use the packaged track with both players, including older embedded VPX rules.
+export const wrapPresentsMusicScript = `Sub ChangeSong
+    Dim track
+    track = ""
+    If bGameInPlay And Not FinniMusicPaused Then
+        track = FinniMultiballSong()
+        If track = "" Then
+            If Battle(CurrentPlayer, 0) = 1 Then
+                track = "mu_xforcesm"
+            ElseIf Battle(CurrentPlayer, 0) > 0 Then
+                track = "mu_juggernaut"
+            ElseIf bDiscoMBEnabled Then
+                track = "mu_discomb"
+            ElseIf bDiscoLoopsEnabled Then
+                track = "mu_discoloops"
+            Else
+                track = "mu_hellhouse1"
+            End If
+        End If
+    End If
+    PlaySong track
+End Sub`;
+
 export function createMusic(report, {base = '/music/'} = {}) {
   const musicUrl = track => `${base}${track}.mp3`;
   const sources = new Map();
@@ -102,8 +127,9 @@ export function createMusic(report, {base = '/music/'} = {}) {
 
   function select(track, volume = 0) {
     if (!audio) return;
-    if (gain) gain.gain.value = volume;
-    else audio.volume = volume;
+    const level = Math.min(1, volume * soundtrackGain);
+    if (gain) gain.gain.value = level;
+    else audio.volume = level;
     if (track === requested) return;
     requested = track;
     if (track) resume();

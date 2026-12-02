@@ -86,9 +86,13 @@ try {
   assert.equal((await state()).paused, false);
   await script('bMechSuitMBStarted=False:bBerserker=False:Battle(CurrentPlayer,0)=1:ChangeSong');
   await playing(title.src);
+  await assertTrack('mu_xforcesm');
+  const presents = await state();
+  await script('Battle(CurrentPlayer,0)=2:ChangeSong');
+  await playing(presents.src);
   await assertTrack('mu_juggernaut');
   const task = await state();
-  await script('Battle(CurrentPlayer,0)=2:ChangeSong');
+  await script('Battle(CurrentPlayer,0)=7:ChangeSong');
   assert.equal((await state()).src, task.src);
 
   await script('bLilDPMB=True:bNinjaMB=True:ChangeSong');

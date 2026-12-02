@@ -4,7 +4,8 @@ import {createRuntimeGame} from './game-runtime.js';
 import {createView} from './scene.js';
 import {createAudio,createDisplay} from './media.js';
 import {createLeaderboard} from '../browser/leaderboard.js';
-import {createMusic} from '../browser/music.js';
+import {createMusic,soundtrackGain,wrapPresentsMusicScript} from '../browser/music.js';
+import sirDukeSource from './sir-duke-source.json';
 import {prepareUI} from './ui.js';
 import {createPlayerFullscreen} from './player-fullscreen.js';
 import {createGamepadControls} from './gamepad.js';
@@ -259,13 +260,16 @@ async function boot(){
     const base=import.meta.env.BASE_URL;
     const load=async(name,json=true)=>{const response=await fetch(`${base}${name}`);if(!response.ok)throw Error(`${name} could not be loaded.`);return json?response.json():response.text();};
     const manifest=await load('audio.json');
+    manifest.mu_xforcesm={...manifest.mu_xforcesm,...sirDukeSource};
     const browserMusicSupported=!!document.createElement('audio').canPlayType('audio/mpeg');
-    audio=createAudio(manifest,base,{deferInitialization:true,sourceBank:true,liveCallouts,calloutAliases:voiceConfig.recording_aliases,prepareAllMusic:!browserMusicSupported});
+    audio=createAudio(manifest,base,{deferInitialization:true,sourceBank:true,liveCallouts,calloutAliases:voiceConfig.recording_aliases,prepareAllMusic:!browserMusicSupported,musicGain:soundtrackGain});
     // Register the flipper sources alongside loading without activating audio.
     // Effects are ready before Start; native music is also ready for browsers
     // that cannot use main's continuous MPEG player.
     void audio.prepare(['fx_flipperup','fx_flipperdown']);
     game=await createRuntimeGame(base,event,{...audio,log:musicLog});
+    await game.rules.execute(wrapPresentsMusicScript);
+    if(game.error)throw game.error;
     music.preload();
     leaderboard=createLeaderboard(statement=>game.rules.execute(statement),release);
     $('load-status').textContent='Loading artwork and table model…';

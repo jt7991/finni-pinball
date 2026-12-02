@@ -40,8 +40,9 @@ try{
   await evaluate('document.getElementById("sound").click()',true);await wait('continuousMusicQA.state().volume===0');const muted=await state();await new Promise(resolve=>setTimeout(resolve,250));assert.ok((await state()).currentTime>muted.currentTime);await evaluate('document.getElementById("sound").click()',true);await wait('continuousMusicQA.state().volume>0');assert.equal((await state()).src,title.src);stages.push({stage:'unmute',...await state()});
  }else{
   await script('bMechSuitMBStarted=True:bBerserker=True:ChangeSong');assert.equal((await state()).src,title.src);assert.equal((await state()).paused,false);
-  await script('bMechSuitMBStarted=False:bBerserker=False:Battle(CurrentPlayer,0)=1:ChangeSong');const task=await playing('mu_juggernaut');
-  await script('Battle(CurrentPlayer,0)=2:ChangeSong');assert.equal((await state()).src,task.src);
+  await script('bMechSuitMBStarted=False:bBerserker=False:Battle(CurrentPlayer,0)=1:ChangeSong');await playing('mu_xforcesm');
+  await script('Battle(CurrentPlayer,0)=2:ChangeSong');const task=await playing('mu_juggernaut');
+  await script('Battle(CurrentPlayer,0)=7:ChangeSong');assert.equal((await state()).src,task.src);
   await script('bLilDPMB=True:bNinjaMB=True:ChangeSong');await playing('mu_ninjamb');await script('bNinjaMB=False:ChangeSong');await playing('mu_multiball');
   await script('bLilDPMB=False:ChangeSong');const resumedTask=await playing('mu_juggernaut');assert.equal(resumedTask.src,task.src);
   const taskTimes=await evaluate('({paused:continuousMusicQA.pauses['+JSON.stringify(task.src)+'],started:continuousMusicQA.starts['+JSON.stringify(task.src)+']})');assert.ok(taskTimes.paused>0);assert.ok(Math.abs(taskTimes.started-taskTimes.paused)<.01);

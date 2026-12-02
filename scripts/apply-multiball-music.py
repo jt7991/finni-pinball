@@ -1,7 +1,9 @@
 """Route the soundtrack by game phase and mode without changing game rules."""
 import argparse
+import json
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 # Exact anchors deliberately reject unrelated table-script revisions.
 def _vbs(text):
     return text.replace('\n', '\r\n').encode('ascii')
@@ -271,6 +273,13 @@ End Sub""")),
     ChangeSong""")),
 ]
 
+SHARED_TASK_TRACK = _vbs('''            If Battle(CurrentPlayer, 0) > 0 Then
+                track = "mu_juggernaut" 'All seven tasks share a single track.''')
+PRESENTS_TRACK = _vbs('''            If Battle(CurrentPlayer, 0) = 1 Then
+                track = "mu_xforcesm" 'Wrap the Presents: Sir Duke.
+            ElseIf Battle(CurrentPlayer, 0) > 0 Then
+                track = "mu_juggernaut" 'Shared track for the other party tasks.''')
+
 
 def music_script(source):
     source = restore_music(source)
@@ -278,10 +287,15 @@ def music_script(source):
         if source.count(before) != 1:
             raise ValueError('Unknown music script revision: ' + repr(before[:60]))
         source = source.replace(before, after, 1)
+    config = json.loads((ROOT / 'design/music-trial.json').read_text(encoding='utf-8'))
+    presents = next(track for track in config['tracks'] if 'mu_xforcesm' in track['ids'])
+    if (ROOT / presents['source_file']).is_file():
+        source = source.replace(SHARED_TASK_TRACK, PRESENTS_TRACK, 1)
     return source
 
 
 def restore_music(source):
+    source = source.replace(PRESENTS_TRACK, SHARED_TASK_TRACK, 1)
     for before, after in reversed(REPLACEMENTS):
         source = source.replace(after, before)
     return source

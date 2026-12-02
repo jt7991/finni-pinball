@@ -1,7 +1,7 @@
 // Shared browser device output. A single prepared block keeps effects and
 // music on the same native timeline while controls enter the following block.
 import {createNativeAudioLocalTransport} from './native-audio-local-transport.js';
-export function createNativeAudioPlayer(context,base,manifest,{loadBuffer,onError=error=>console.warn(error.message),onEnded=()=>{},workerFactory,prepareMusicOnEffects=true}={}){
+export function createNativeAudioPlayer(context,base,manifest,{loadBuffer,onError=error=>console.warn(error.message),onEnded=()=>{},workerFactory,prepareMusicOnEffects=true,musicGain=1}={}){
  base=new URL(base,globalThis.location?.href??'http://localhost/').href;
  const factory=workerFactory??(()=>createNativeAudioLocalTransport(base));
  let worker,initializing,node,nextBlock,inFlight=false,serial=0,epoch=0,musicTicket=0,musicName,muted=false,disposed=false,prefetching,outputGeneration=0;
@@ -50,6 +50,8 @@ export function createNativeAudioPlayer(context,base,manifest,{loadBuffer,onErro
  async function play(name,settings={}){
   name=String(name).toLowerCase();const entry=manifest[name];if(!entry||disposed)return;
   if(entry.music){
+   // The native mixer takes the square root of the requested volume.
+   if(musicGain!==1)settings={...settings,volume:(settings.volume??1)*musicGain**2};
    if(musicName)stop(musicName);const ticket=++musicTicket;musicName=name;
    let claim,queued=false;
    try{await ready();if(ticket!==musicTicket||disposed)return;claim=await request({type:'reserve-player',name,settings});await request({type:'prepare-music',name});if(ticket!==musicTicket||disposed)return;const result=await request({type:'play-music',name,settings,reservation:claim.reservation});if(result.status==='cancelled')return;if(result.status!=='queued')throw Error('Prepared music source was evicted');queued=true;output();}catch(error){if(!disposed&&ticket===musicTicket)onError(error);}finally{if(!queued)await cancelClaim(claim);}return;

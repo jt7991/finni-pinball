@@ -2,7 +2,7 @@ import {createLeaderboard} from './leaderboard.js';
 import {createViews,createDmd} from './views.js';
 import {prepareRenderer,configureRenderer,startTable} from './renderer.js';
 import {partyChooserScript} from './party-chooser.js';
-import {createMusic} from './music.js';
+import {createMusic,wrapPresentsMusicScript} from './music.js';
 const actions = [
   ['left','Left flipper','ShiftLeft'],['right','Right flipper','ShiftRight'],
   ['launch','Launch','Enter'],['start','Start','Digit1'],
@@ -523,7 +523,10 @@ async function boot(){
         if(document.body.classList.contains('engine-error'))return;
         if(phoneFullscreen.matches&&window.navigator?.userActivation?.isActive!==false)void setFullscreen(true);
         if(!tablePrepared)prepareTable();
-        if(browserMusic&&tableSupportsBrowserMusic)evaluate('FinniUseBrowserMusic');
+        if(browserMusic&&tableSupportsBrowserMusic){
+          evaluate('FinniUseBrowserMusic');
+          evaluate(wrapPresentsMusicScript);
+        }
         $('play').removeAttribute('aria-busy');
         connected=true;document.body.classList.add('playing');$('waiting').hidden=true;$('progress').hidden=true;$('status').textContent='Playing';document.title='Finni’s Big Day';paint();$('canvas').focus();
         views.apply();

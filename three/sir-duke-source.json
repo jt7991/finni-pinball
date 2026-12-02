@@ -1,0 +1,10 @@
+{
+  "sourceSHA256": "14970c413c3235e2a7c35f2da0d701d1991ba2e0ba009a1b1a1c387c8fe79541",
+  "nativeSource": {
+    "file": "native-audio/music/14970c413c3235e2a7c35f.ogg",
+    "channels": 2,
+    "sampleRate": 32000,
+    "granuleFrames": 7494400,
+    "nativeFrames": 7492060
+  }
+}

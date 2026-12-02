@@ -11,8 +11,7 @@
     "mu_hellhouse5",
     "mu_mechsuitmb",
     "mu_shooterlane",
-    "mu_sexymf",
-    "mu_xforcesm"
+    "mu_sexymf"
   ],
   "tracks": [
     {
@@ -40,9 +39,18 @@
       "edit": "Skip the quiet spoken opening so Cake Time starts with the full-band entrance."
     },
     {
+      "title": "Sir Duke",
+      "artist": "Stevie Wonder",
+      "mode": "Wrap the Presents",
+      "ids": ["mu_xforcesm"],
+      "source_file": ".work/music-sources/sir-duke.mp3",
+      "sha256": "adb1bebd24983aa4b76d5f4e333f9e6291b9eaae749405b0c2461b22902e608f",
+      "start_seconds": 3.808
+    },
+    {
       "title": "Give Me the Night",
       "artist": "George Benson",
-      "mode": "All seven party tasks",
+      "mode": "Shared party task track",
       "ids": [
         "mu_juggernaut",
         "mu_mystique",
