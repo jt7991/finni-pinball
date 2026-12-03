@@ -32,7 +32,7 @@ const read=()=>evaluate(`(()=>{
   const s=window.automaticGraphicsQA,canvas=document.getElementById('canvas'),rect=canvas?.getBoundingClientRect();
   return{trace:JSON.parse(sessionStorage.getItem('qa-automatic-graphics-trace')||'[]'),
     cached:JSON.parse(sessionStorage.getItem('finni-three-automatic-graphics-v1')),
-    quality:document.getElementById('graphics')?.value,players:document.getElementById('player-count')?.value,
+    quality:document.getElementById('graphics')?.value,renderQuality:canvas?.dataset.renderQuality,players:document.getElementById('player-count')?.value,
     play:document.getElementById('play')?.textContent,disabled:document.getElementById('play')?.disabled,
     status:document.getElementById('loading')?.textContent,latest:s?.latest,fatal:s?.fatal,
     canvas:canvas?{width:canvas.width,height:canvas.height,cssWidth:rect.width,cssHeight:rect.height}:null};
@@ -65,27 +65,28 @@ try{
   await call('Page.navigate',{url:base});
   await wait('!!document.getElementById("player-count")');
   await evaluate('document.getElementById("player-count").value="4"');
-  await wait('document.getElementById("loading")?.textContent.includes("Checking graphics")');
+  await wait('document.getElementById("canvas")?.dataset.renderQuality==="reduced"&&document.getElementById("loading")?.textContent.includes("Checking graphics")');
   const checking=await read();assert.equal(checking.disabled,true,'Start waits for the rendered table check');
   await wait('document.getElementById("play")?.textContent==="Start game"');
   const automatic=await read(),retries=automatic.trace.filter(row=>row.kind==='retry');
   assert.equal(automatic.quality,'auto');assert.equal(automatic.cached,null,'A graphics retry is consumed at boot');
-  assert.deepEqual(retries.map(row=>row.quality),['reduced','performance']);
+  assert.deepEqual(retries.map(row=>row.quality),['performance']);
   assert.ok(retries.every(row=>row.players==='4'));assert.equal(automatic.players,'4');
-  assert.equal(automatic.trace.filter(row=>row.kind==='boot').length,3,'Automatic has a bounded pair of retries');
+  assert.equal(automatic.trace.filter(row=>row.kind==='boot').length,2,'Automatic has one retry');
+  assert.equal(automatic.renderQuality,'performance');
   assert.equal(automatic.latest.paused,true);assert.equal(automatic.latest.time,0,'final Performance initializes on Start');
   assert.deepEqual(automatic.fatal,[]);assert.equal(await evaluate('!!window.finniThree'),false);
   assert.ok(automatic.canvas.width*automatic.canvas.height<=360000,'Performance uses the current main portrait render budget');
   await evaluate('document.getElementById("settings").click()');
   await wait('document.getElementById("controls-panel").matches(":popover-open")');
   await evaluate('document.getElementById("graphics").value="detailed";document.getElementById("apply-graphics").click()');
-  await wait('JSON.parse(sessionStorage.getItem("qa-automatic-graphics-trace")||"[]").filter(row=>row.kind==="boot").length===4&&document.getElementById("play")?.textContent==="Start game"&&document.getElementById("graphics")?.value==="detailed"&&!!window.automaticGraphicsQA?.latest');
+  await wait('JSON.parse(sessionStorage.getItem("qa-automatic-graphics-trace")||"[]").filter(row=>row.kind==="boot").length===3&&document.getElementById("play")?.textContent==="Start game"&&document.getElementById("graphics")?.value==="detailed"&&!!window.automaticGraphicsQA?.latest');
   const explicit=await read();assert.equal(explicit.cached,null,'Apply clears the automatic retry preference');
-  assert.equal(explicit.trace.filter(row=>row.kind==='retry').length,2,'explicit graphics does not run Automatic');
-  assert.equal(explicit.trace.filter(row=>row.kind==='boot').length,4);
+  assert.equal(explicit.trace.filter(row=>row.kind==='retry').length,1,'explicit graphics does not run Automatic');
+  assert.equal(explicit.renderQuality,'detailed');
   assert.equal(explicit.latest.paused,true);assert.equal(explicit.latest.time,0);assert.deepEqual(explicit.fatal,[]);
   const context=await read();assert.deepEqual(errors,[]);
-  const report={base,scope:'Production UI under a declared 75ms delay before each real RAF callback. The app counts its own completed renders and uses its real clock. No FPS value, frame result, game rule, physical state, timer or random output is supplied. Both automatic retries, preserved UI player choice, final buffer budget, explicit selection and cache reset are asserted. This is a startup policy regression, not a performance benchmark or native trajectory comparison.',checking,automatic,explicit,context,errors};
+  const report={base,scope:'Production UI under a declared 75ms delay before each real RAF callback. The app counts its own completed renders and uses its real clock. No FPS value, frame result, game rule, physical state, timer or random output is supplied. The Automatic starting profile, one retry, preserved UI player choice, final buffer budget, explicit selection and cache reset are asserted. This is a startup policy regression, not a performance benchmark or native trajectory comparison.',checking,automatic,explicit,context,errors};
   fs.writeFileSync(path.join(output,'automatic-graphics-production.json'),JSON.stringify(report,null,2),{flag:'wx'});
   console.log(JSON.stringify({retries,automatic:retries.at(-1)?.quality,explicit:explicit.quality,buffer:automatic.canvas,errors}));
 }catch(error){

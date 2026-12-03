@@ -19,17 +19,22 @@ export class NativeMatrixStream{
 }
 export function nativeTextureProfile(metadata,profile){return{...metadata,textures:Object.fromEntries(Object.entries(metadata.textures).map(([id,spec])=>[id,spec.variants?.[profile]??spec]))};}
 export async function loadNativePrimitiveVisuals(base,metadataFile='native-primitives.json',{textureProfile,baseColorOnly=false}={}){
- const read=async file=>{const response=await fetch(base+file);if(!response.ok)throw Error('Native render asset unavailable: '+file);return response;},metadata=nativeTextureProfile(await(await read(metadataFile)).json(),textureProfile),packed=await(await read(metadata.geometry.file)).arrayBuffer(),programs={},pixels={};
+ const read=async file=>{const response=await fetch(base+file);if(!response.ok)throw Error('Native render asset unavailable: '+file);return response;},metadata=nativeTextureProfile(await(await read(metadataFile)).json(),textureProfile),programs={},pixels={};
  if(metadata.geometry.encoding&&!['delta-byteplanes-v1',NATIVE_GEOMETRY_DICTIONARY].includes(metadata.geometry.encoding))throw Error('Unsupported native geometry encoding');
- const geometry=metadata.geometry.encoding?decodeNativeGeometry(packed,metadata.parts,metadata.geometry.encoding):packed;
- await Promise.all(Object.entries(metadata.programs).map(async([id,p])=>{programs[id]={vertex:stripVersion(await(await read(p.vertex)).text()),fragment:stripVersion(await(await read(p.fragment)).text())};}));
  const needed=baseColorOnly?new Set(metadata.parts.flatMap(part=>part.textures.tex_base_color?[String(part.textures.tex_base_color.id)]:[])):null;
- await Promise.all(Object.entries(metadata.textures).filter(([id])=>!needed||needed.has(id)).map(async([id,spec])=>{
-  if(['webp-lossless','webp-source'].includes(spec.encoding)){
-   if(spec.levels.length!==1)throw Error('Unsupported encoded native mip chain');
-   pixels[id]=await createImageBitmap(await(await read(spec.levels[0].file)).blob(),{imageOrientation:'none',premultiplyAlpha:'none',colorSpaceConversion:'none'});
-  }else pixels[id]=await Promise.all(spec.levels.map(async level=>({width:level.width,height:level.height,bytes:await(await read(level.file)).arrayBuffer()})));
- }));return{metadata,geometry,programs,pixels,dispose(){for(const image of Object.values(pixels))if(!Array.isArray(image))image.close();}};
+ const [geometry]=await Promise.all([
+  read(metadata.geometry.file).then(response=>response.arrayBuffer()).then(packed=>metadata.geometry.encoding?decodeNativeGeometry(packed,metadata.parts,metadata.geometry.encoding):packed),
+  Promise.all(Object.entries(metadata.programs).map(async([id,p])=>{
+   const [vertex,fragment]=await Promise.all([p.vertex,p.fragment].map(async file=>stripVersion(await(await read(file)).text())));
+   programs[id]={vertex,fragment};
+  })),
+  Promise.all(Object.entries(metadata.textures).filter(([id])=>!needed||needed.has(id)).map(async([id,spec])=>{
+   if(['webp-lossless','webp-source'].includes(spec.encoding)){
+    if(spec.levels.length!==1)throw Error('Unsupported encoded native mip chain');
+    pixels[id]=await createImageBitmap(await(await read(spec.levels[0].file)).blob(),{imageOrientation:'none',premultiplyAlpha:'none',colorSpaceConversion:'none'});
+   }else pixels[id]=await Promise.all(spec.levels.map(async level=>({width:level.width,height:level.height,bytes:await(await read(level.file)).arrayBuffer()})));
+  })),
+ ]);return{metadata,geometry,programs,pixels,dispose(){for(const image of Object.values(pixels))if(!Array.isArray(image))image.close();}};
 }
 export function createNativeBaseTexture(assets,id,sampler){
  const spec=assets.metadata.textures[id],levels=assets.pixels[id];if(spec.pixelFormat!==6408||spec.pixelType!==5121)throw Error('Unsupported native base texture upload '+id);const texture=['webp-lossless','webp-source'].includes(spec.encoding)?new THREE.Texture(levels):new THREE.DataTexture(new Uint8Array(levels[0].bytes),spec.width,spec.height,THREE.RGBAFormat,THREE.UnsignedByteType);texture.flipY=false;texture.colorSpace=spec.format===35907?THREE.SRGBColorSpace:THREE.NoColorSpace;texture.internalFormat=spec.format===35907?'SRGB8_ALPHA8':'RGBA8';texture.wrapS=wraps[sampler[10242]];texture.wrapT=wraps[sampler[10243]];texture.magFilter=filters[sampler[10240]];texture.minFilter=filters[sampler[10241]];texture.anisotropy=sampler[34046]??1;texture.generateMipmaps=spec.generatedMipmaps;if(Array.isArray(levels)&&levels.length>1){texture.mipmaps=levels.map(level=>({width:level.width,height:level.height,data:new Uint8Array(level.bytes)}));texture.generateMipmaps=false;}texture.needsUpdate=true;return texture;

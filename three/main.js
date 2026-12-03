@@ -163,7 +163,7 @@ $('play').onclick=async()=>{
 };
 $('camera').value=read('camera','balanced');$('quality').value=read('quality','auto');
 const automaticGraphicsKey='finni-three-automatic-graphics-v1';
-let renderQuality=$('quality').value==='auto'?'detailed':$('quality').value;
+let renderQuality=$('quality').value==='auto'?'reduced':$('quality').value;
 if($('quality').value==='auto'){
   try{
     const saved=JSON.parse(sessionStorage.getItem(automaticGraphicsKey));
@@ -181,7 +181,7 @@ $('quality').onchange=()=>save('quality',$('quality').value);
 $('apply-graphics').onclick=async()=>{release();save('quality',$('quality').value);try{sessionStorage.removeItem(automaticGraphicsKey);}catch{}try{await game?.flush();}catch{}location.reload();};
 
 function retryWithLowerGraphics(){
-  try{sessionStorage.setItem(automaticGraphicsKey,JSON.stringify({quality:renderQuality==='reduced'?'performance':'reduced',players:$('player-count').value}));}catch{return false;}
+  try{sessionStorage.setItem(automaticGraphicsKey,JSON.stringify({quality:'performance',players:$('player-count').value}));}catch{return false;}
   $('load-status').textContent='Preparing a smoother graphics setting…';location.reload();return true;
 }
 function shouldLowerGraphics(){
@@ -267,11 +267,13 @@ async function boot(){
     // Effects are ready before Start; native music is also ready for browsers
     // that cannot use main's continuous MPEG player.
     void audio.prepare(['fx_flipperup','fx_flipperdown']);
-    game=await createRuntimeGame(base,event,{...audio,log:musicLog});
-    await game.rules.execute(wrapPresentsMusicScript);
-    if(game.error)throw game.error;
-    music.preload();
-    leaderboard=createLeaderboard(statement=>game.rules.execute(statement),release);
+    const gameReady=createRuntimeGame(base,event,{...audio,log:musicLog}).then(async runtime=>{
+      game=runtime;
+      await game.rules.execute(wrapPresentsMusicScript);
+      if(game.error)throw game.error;
+      leaderboard=createLeaderboard(statement=>game.rules.execute(statement),release);
+      return game;
+    });
     $('load-status').textContent='Loading artwork and table model…';
     checkingGraphics=$('quality').value==='auto'&&renderQuality!=='performance';
     if(checkingGraphics)$('load-status').textContent='Checking graphics for this device…';
@@ -280,7 +282,11 @@ async function boot(){
       if(checkingGraphics&&retryWithLowerGraphics())return;
       pause(true);release();$('load-status').textContent='Graphics were interrupted. Reload to restart.';$('overlay').hidden=false;$('play').textContent='Reload game';$('play').onclick=()=>location.reload();
     });
-    [display,view]=await Promise.all([createDisplay($('dmd'),game.rules.objects,base),createView($('table'),game,{quality:renderQuality}),audio.prepareSources(),audio.whenInitialized(),audio.prepare(['fx_gion','fx_gioff'])]);view.applyPlayerCamera(cameraMode());
+    [display,view]=await Promise.all([
+      createDisplay($('dmd'),gameReady.then(runtime=>runtime.rules.objects),base),
+      createView($('table'),gameReady,{quality:renderQuality}),
+      gameReady.then(()=>Promise.all([audio.prepareSources(),audio.whenInitialized(),audio.prepare(['fx_gion','fx_gioff'])])),
+    ]);view.applyPlayerCamera(cameraMode());
     $('table').dataset.renderQuality=renderQuality;
     sampleStart=performance.now();
     if(checkingGraphics){
@@ -293,6 +299,8 @@ async function boot(){
     const seconds=((performance.now()-startTime)/1000).toFixed(1);
     $('load-status').textContent=`Ready in ${seconds}s. Hold Launch, then release to shoot.`;
     $('play').disabled=false;$('play').textContent='Start game';$('progress').hidden=true;message('Ready to play');
+    // Let the soundtrack download after the table is ready to play.
+    music.preload();
     if(import.meta.env.DEV)window.finniThree={game,view,release};
   }catch(error){
     console.error(error);music.select('');$('load-status').textContent=`Unable to load: ${error.message}`;

@@ -100,8 +100,9 @@ export function createAudio(manifest,base,options={}) {
   };
 }
 
-export async function createDisplay(canvas,objects,base) {
-  const [atlas,sprite]=await Promise.all([
+export async function createDisplay(canvas,objectsReady,base) {
+  const [objects,atlas,sprite]=await Promise.all([
+    objectsReady,
     fetch(`${base}dmd-atlas.json`).then(r=>{if(!r.ok)throw Error('DMD atlas unavailable');return r.json();}),
     loadDmdAtlasDisplayBitmap(`${base}${DMD_ATLAS_FILE}`),
   ]);

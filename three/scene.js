@@ -27,16 +27,17 @@ import {createPlayerBackdropCopy} from './player-backdrop.js';
 import {nativeTextureCacheFile} from './native-texture-cache.js';
 import {nativeRenderFiles} from './render-source.js';
 
-export async function createView(canvas,game,{quality='performance',ballPresentationClock,sourceTableSHA256}={}){
+export async function createView(canvas,gameReady,{quality='performance',ballPresentationClock,sourceTableSHA256}={}){
  const renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:true,powerPreference:'high-performance'});renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.SRGBColorSpace;
  const playerBackdropCopy=createPlayerBackdropCopy(renderer.getContext());let backdropEnabled=true;
  renderer.setTransparentSort(compareNativeTransparent);
  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),base=import.meta.env.BASE_URL;
  const sourceTable=sourceTableSHA256?Promise.resolve(sourceTableSHA256):fetch(base+'source-table.json').then(response=>{if(!response.ok)throw Error('Native source table metadata unavailable');return response.json();}).then(source=>source.sourceTableSHA256);
- const [lighting,flipperAssets,cameraBounds,tableAssets,animationAssets,transmissionAssets,ballAssets,flasherAssets,haloAssets,classicAssets,postprocessAssets,staticAssets]=await Promise.all([
+ const [game,lighting,flipperAssets,cameraBounds,tableAssets,animationAssets,transmissionAssets,ballAssets,flasherAssets,haloAssets,classicAssets,postprocessAssets,staticAssets]=await Promise.all([
+  gameReady,
   loadNativeLighting(base),loadFlipperVisuals(base,renderer.capabilities.getMaxAnisotropy()),
   fetch(base+'camera-bounds.json').then(response=>{if(!response.ok)throw Error('Native camera bounds unavailable');return response.json();}),
-  sourceTable.then(source=>loadNativePrimitiveVisuals(base+'native-table/',nativeRenderFiles(source).table,{textureProfile:quality==='reduced'?'detailed':quality,baseColorOnly:true})),loadNativeMechanismAnimation(base),loadNativeTransmission(base+'native-transmission/'),
+  sourceTable.then(source=>loadNativePrimitiveVisuals(base+'native-table/',nativeRenderFiles(source).table,{textureProfile:quality,baseColorOnly:true})),loadNativeMechanismAnimation(base),loadNativeTransmission(base+'native-transmission/'),
   loadNativePrimitiveVisuals(base+'native-ball/','native-ball.json'),
   sourceTable.then(source=>{const files=nativeRenderFiles(source);return loadNativeFlasherVisuals(base+'native-flashers/',base+files.atlas,{metadataFile:files.flashers,textureCacheURL:base+'native-flashers/'+nativeTextureCacheFile(source)});}),
   loadNativeHalos(base+'native-halos/'),
